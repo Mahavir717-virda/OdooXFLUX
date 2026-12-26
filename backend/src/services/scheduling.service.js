@@ -109,7 +109,9 @@ export async function createAssignment({
       'SELECT * FROM equipment WHERE id = $1 FOR UPDATE',
       [equipment_id]
     );
+
     const equipment = equipmentResult.rows[0];
+
     if (!equipment)
       throw Object.assign(new Error('Equipment not found.'), { statusCode: 404 });
     if (equipment.equipment_type !== booking.equipment_type)
@@ -134,6 +136,7 @@ export async function createAssignment({
        FOR UPDATE`,
       [booking_id]
     );
+
     if (existing.rows.length)
       throw conflictError('The booking already has an active assignment.');
 
@@ -199,7 +202,7 @@ export async function createAssignment({
     const result = await client.query(
       `INSERT INTO booking_assignments (booking_id, equipment_id, operator_id, start_time, end_time, travel_minutes, status)
        VALUES ($1, $2, $3, $4, $5, $6, 'assigned')
-       RETURNING *`,
+        `,
       [booking_id, equipment_id, operator_id, start_time, end_time, travel_minutes]
     );
     await client.query("UPDATE bookings SET status = 'assigned' WHERE id = $1", [
@@ -222,10 +225,12 @@ export async function getAssignments({ date, equipment_id, operator_id, booking_
     values.push(value);
     conditions.push(sql.replace('?', `$${values.length}`));
   };
+
   if (date) add('ba.start_time::date = ?', date);
   if (equipment_id) add('ba.equipment_id = ?', equipment_id);
   if (operator_id) add('ba.operator_id = ?', operator_id);
   if (booking_id) add('ba.booking_id = ?', booking_id);
+  
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const result = await pool.query(
     `SELECT ba.*,
