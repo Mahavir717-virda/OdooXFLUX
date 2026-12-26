@@ -45,6 +45,27 @@ function formatDateOnly(value) {
   return `${y}-${m}-${day}`;
 }
 
+function formatBookingEquipment(row) {
+  const items = Array.isArray(row?.rental_items) ? row.rental_items : [];
+  if (items.length > 0) {
+    const labels = items
+      .map((item) => item?.label || formatLabel(item?.equipment_type || item?.type))
+      .filter(Boolean);
+    if (labels.length > 0) return Array.from(new Set(labels)).join(', ');
+  }
+  return formatLabel(row?.equipment_type || row?.equipmentType);
+}
+
+function bookingMatchesEquipment(row, filterVal) {
+  const target = String(filterVal || '').toLowerCase();
+  if (!target) return true;
+  const items = Array.isArray(row?.rental_items) ? row.rental_items : [];
+  if (items.some((item) => String(item?.equipment_type || item?.type || '').toLowerCase() === target)) {
+    return true;
+  }
+  return String(row?.equipment_type || row?.equipmentType || '').toLowerCase() === target;
+}
+
 export default function Bookings() {
   const { role } = useAuth();
   const canManageBookings = role === ROLES.ADMIN || role === ROLES.MANAGER;
@@ -141,12 +162,11 @@ export default function Bookings() {
     const query = search.trim().toLowerCase();
     return bookings.filter((b) => {
       const vId = String(b.village_id ?? b.village?.id ?? '');
-      const eqType = String(b.equipment_type || b.equipmentType || '').toLowerCase();
       const status = String(b.status || '').toLowerCase();
       const reqDate = b.requested_date ? formatDateOnly(b.requested_date) : '';
 
       if (villageFilter && vId !== villageFilter) return false;
-      if (equipmentFilter && eqType !== equipmentFilter.toLowerCase()) return false;
+      if (equipmentFilter && !bookingMatchesEquipment(b, equipmentFilter)) return false;
       if (statusFilter && status !== statusFilter.toLowerCase()) return false;
       if (fromDate && reqDate && reqDate < fromDate) return false;
       if (toDate && reqDate && reqDate > toDate) return false;
@@ -159,7 +179,7 @@ export default function Bookings() {
         bookingCode.includes(query) ||
         farmerName.includes(query) ||
         villageName.includes(query) ||
-        eqType.includes(query)
+        formatBookingEquipment(b).toLowerCase().includes(query)
       );
     });
   }, [bookings, search, fromDate, toDate, villageFilter, equipmentFilter, statusFilter]);
@@ -268,7 +288,7 @@ export default function Bookings() {
     {
       key: 'equipment_type',
       label: 'Equipment',
-      render: (row) => formatLabel(row.equipment_type || row.equipmentType),
+      render: (row) => formatBookingEquipment(row),
     },
     {
       key: 'crop',
@@ -498,9 +518,9 @@ export default function Bookings() {
               </span>
             </div>
             <div className="detail-item">
-              <span className="detail-label">Equipment Type</span>
+              <span className="detail-label">Equipment</span>
               <span className="detail-value">
-                {viewingBooking.equipment_type || viewingBooking.equipmentType || '—'}
+                {formatBookingEquipment(viewingBooking) || '—'}
               </span>
             </div>
             <div className="detail-item">

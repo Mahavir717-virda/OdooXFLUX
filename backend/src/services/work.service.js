@@ -251,17 +251,26 @@ export async function completeWork(bookingId, userId) {
       [w.rows[0].end_meter, a.equipment_id]
     );
 
-    // Automatically create a straw reaper follow-up booking after combine harvester completion.
+    // Automatically create a straw reaper follow-up booking only if the fleet has a straw reaper.
     let followUpBooking = null;
     const bkRow = (
       await c.query('SELECT * FROM bookings WHERE id = $1', [bookingId])
     ).rows[0];
     if (bkRow && bkRow.equipment_type === 'combine_harvester') {
-      const existingFollowUp = await c.query(
-        'SELECT id FROM bookings WHERE parent_booking_id = $1 LIMIT 1',
-        [bookingId]
-      );
-      if (!existingFollowUp.rows[0]) {
+      const hasStrawReaper = (
+        await c.query(
+          "SELECT 1 FROM equipment WHERE equipment_type = 'straw_reaper' LIMIT 1"
+        )
+      ).rows[0];
+      const existingFollowUp = hasStrawReaper
+        ? (
+            await c.query(
+              'SELECT id FROM bookings WHERE parent_booking_id = $1 LIMIT 1',
+              [bookingId]
+            )
+          ).rows[0]
+        : null;
+      if (hasStrawReaper && !existingFollowUp) {
         const nextDate = new Date(bkRow.requested_date);
         nextDate.setDate(nextDate.getDate() + 1);
         const followDate = nextDate.toISOString().slice(0, 10);
