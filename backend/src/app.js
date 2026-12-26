@@ -23,6 +23,7 @@ import paymentRoutes from './routes/payment.routes.js';
 import reportRoutes from './routes/report.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
 import voiceRoutes from './voice/voice.routes.js';
+import voiceTestRoutes from './voice/voice-test.routes.js';
 
 const app = express();
 
@@ -32,6 +33,8 @@ const DEV_ORIGINS = [
   'http://127.0.0.1:5173',
   'http://localhost:4173',
   'http://127.0.0.1:4173',
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
 ];
 const envOrigins = [
   ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',') : []),
@@ -110,6 +113,9 @@ app.use('/api/v1/billing', billingRoutes);
 app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
+if (process.env.NODE_ENV !== 'production') {
+  app.use('/api/v1/voice/test', voiceTestRoutes);
+}
 app.use('/api/v1/voice', voiceRoutes);
 
 // 404 and centralized error handling
