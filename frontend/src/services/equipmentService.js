@@ -13,19 +13,56 @@ let mockOperators = [...operatorsMockData];
 let mockMaintenance = [...maintenanceMockData];
 let mockSpareParts = [...sparePartsMockData];
 
+function normalizeEquipment(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    type: row.equipment_type ?? row.type,
+    rate_unit: row.rental_unit ?? row.rate_unit,
+  };
+}
+
+function normalizeOperator(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    availability_status: row.status ?? row.availability_status,
+  };
+}
+
+function normalizeMaintenance(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    service_type: row.maintenance_type ?? row.service_type,
+    engine_hour_reading: row.meter_reading ?? row.engine_hour_reading,
+    next_service_threshold: row.next_service_hours ?? row.next_service_threshold,
+    service_date: row.maintenance_date ?? row.service_date,
+  };
+}
+
+function normalizePart(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    unit_price: row.price ?? row.unit_price,
+  };
+}
+
 export const equipmentApi = {
   list: async (params) => {
     if (USE_MOCK_DATA) {
       return [...mockEquipment];
     }
-    return unwrapList(await api.get(endpoints.equipment, { params }));
+    const list = unwrapList(await api.get(endpoints.equipment, { params }));
+    return list.map(normalizeEquipment);
   },
 
   getById: async (id) => {
     if (USE_MOCK_DATA) {
       return mockEquipment.find((e) => String(e.id) === String(id)) || null;
     }
-    return unwrapData(await api.get(`${endpoints.equipment}/${id}`));
+    return normalizeEquipment(unwrapData(await api.get(`${endpoints.equipment}/${id}`)));
   },
 
   create: async (payload) => {
@@ -34,7 +71,20 @@ export const equipmentApi = {
       mockEquipment = [created, ...mockEquipment];
       return created;
     }
-    return unwrapData(await api.post(endpoints.equipment, payload));
+    const body = {
+      name: payload.name,
+      equipment_type: String(payload.equipment_type || payload.type || '').toLowerCase(),
+      rental_rate: Number(payload.rental_rate),
+      rental_unit: String(payload.rental_unit || payload.rate_unit || 'hour').toLowerCase(),
+      meter_reading:
+        payload.meter_reading !== undefined && payload.meter_reading !== ''
+          ? Number(payload.meter_reading)
+          : 0,
+      status: String(payload.status || 'available').toLowerCase(),
+      code: payload.code || null,
+      model: payload.model || null,
+    };
+    return normalizeEquipment(unwrapData(await api.post(endpoints.equipment, body)));
   },
 
   update: async (id, payload) => {
@@ -44,7 +94,43 @@ export const equipmentApi = {
       );
       return mockEquipment.find((e) => String(e.id) === String(id));
     }
-    return unwrapData(await api.put(`${endpoints.equipment}/${id}`, payload));
+    const body = {
+      name: payload.name,
+      equipment_type: String(payload.equipment_type || payload.type || '').toLowerCase(),
+      rental_rate: Number(payload.rental_rate),
+      rental_unit: String(payload.rental_unit || payload.rate_unit || 'hour').toLowerCase(),
+      meter_reading:
+        payload.meter_reading !== undefined && payload.meter_reading !== ''
+          ? Number(payload.meter_reading)
+          : undefined,
+      code: payload.code ?? null,
+      model: payload.model ?? null,
+    };
+    let updated = normalizeEquipment(
+      unwrapData(await api.put(`${endpoints.equipment}/${id}`, body))
+    );
+    if (payload.status) {
+      const nextStatus = String(payload.status).toLowerCase();
+      if (nextStatus !== String(updated?.status || '').toLowerCase()) {
+        updated = normalizeEquipment(
+          unwrapData(
+            await api.patch(`${endpoints.equipment}/${id}/status`, { status: nextStatus })
+          )
+        );
+      }
+    }
+    return updated;
+  },
+
+  updateStatus: async (id, status) => {
+    if (USE_MOCK_DATA) return null;
+    return normalizeEquipment(
+      unwrapData(
+        await api.patch(`${endpoints.equipment}/${id}/status`, {
+          status: String(status).toLowerCase(),
+        })
+      )
+    );
   },
 };
 
@@ -53,14 +139,15 @@ export const operatorsApi = {
     if (USE_MOCK_DATA) {
       return [...mockOperators];
     }
-    return unwrapList(await api.get(endpoints.operators, { params }));
+    const list = unwrapList(await api.get(endpoints.operators, { params }));
+    return list.map(normalizeOperator);
   },
 
   getById: async (id) => {
     if (USE_MOCK_DATA) {
       return mockOperators.find((o) => String(o.id) === String(id)) || null;
     }
-    return unwrapData(await api.get(`${endpoints.operators}/${id}`));
+    return normalizeOperator(unwrapData(await api.get(`${endpoints.operators}/${id}`)));
   },
 
   create: async (payload) => {
@@ -69,7 +156,32 @@ export const operatorsApi = {
       mockOperators = [created, ...mockOperators];
       return created;
     }
-    return unwrapData(await api.post(endpoints.operators, payload));
+
+    let userId = payload.user_id;
+    if (!userId) {
+      const registered = unwrapData(
+        await api.post(endpoints.auth.register, {
+          name: payload.name,
+          email: payload.email || undefined,
+          phone: payload.phone || undefined,
+          password: payload.password,
+          role: 'operator',
+        })
+      );
+      userId = registered?.id ?? registered?.user?.id;
+      if (!userId) {
+        throw { message: 'Could not determine created user ID for operator profile.' };
+      }
+    }
+
+    const body = {
+      user_id: Number(userId),
+      phone: payload.phone || undefined,
+      status: String(payload.status || payload.availability_status || 'available').toLowerCase(),
+      license_number: payload.license_number || null,
+      skills: payload.skills || null,
+    };
+    return normalizeOperator(unwrapData(await api.post(endpoints.operators, body)));
   },
 
   update: async (id, payload) => {
@@ -79,7 +191,18 @@ export const operatorsApi = {
       );
       return mockOperators.find((o) => String(o.id) === String(id));
     }
-    return unwrapData(await api.put(`${endpoints.operators}/${id}`, payload));
+    return normalizeOperator(
+      unwrapData(
+        await api.put(`${endpoints.operators}/${id}`, {
+          phone: payload.phone || undefined,
+          status: String(
+            payload.status || payload.availability_status || 'available'
+          ).toLowerCase(),
+          license_number: payload.license_number ?? null,
+          skills: payload.skills ?? null,
+        })
+      )
+    );
   },
 };
 
@@ -88,23 +211,56 @@ export const maintenanceApi = {
     if (USE_MOCK_DATA) {
       return [...mockMaintenance];
     }
-    return unwrapList(await api.get(endpoints.maintenance, { params }));
+    const list = unwrapList(await api.get(endpoints.maintenance, { params }));
+    return list.map(normalizeMaintenance);
   },
 
   getAlerts: async () => {
     if (USE_MOCK_DATA) {
       return maintenanceAlertsMockData;
     }
-    return unwrapData(await api.get(`${endpoints.maintenance}/alerts`));
+    const [upcoming, breakdowns, equipmentUnderMaint] = await Promise.all([
+      unwrapList(await api.get(`${endpoints.maintenance}/upcoming`)).catch(() => []),
+      unwrapList(await api.get(`${endpoints.maintenance}/breakdowns`)).catch(() => []),
+      unwrapList(
+        await api.get(endpoints.equipment, { params: { status: 'maintenance' } })
+      ).catch(() => []),
+    ]);
+
+    const openBreakdowns = breakdowns.filter(
+      (b) => String(b.status || '').toLowerCase() !== 'completed'
+    );
+
+    // Fetch affected bookings for active maintenance/breakdowns
+    const affectedSets = await Promise.all(
+      openBreakdowns.slice(0, 10).map((b) =>
+        api
+          .get(`${endpoints.maintenance}/${b.id}/affected-bookings`)
+          .then((res) => unwrapList(res))
+          .catch(() => [])
+      )
+    );
+    const affectedMap = new Map();
+    affectedSets.flat().forEach((row) => {
+      affectedMap.set(String(row.assignment_id ?? row.id), row);
+    });
+
+    return {
+      under_maintenance: equipmentUnderMaint.map(normalizeEquipment),
+      upcoming_services: upcoming.map(normalizeMaintenance),
+      breakdowns: openBreakdowns.map(normalizeMaintenance),
+      affected_bookings: Array.from(affectedMap.values()),
+    };
   },
 
   getHistory: async (equipmentId) => {
     if (USE_MOCK_DATA) {
       return mockMaintenance.filter((m) => String(m.equipment_id) === String(equipmentId));
     }
-    return unwrapList(
-      await api.get(`${endpoints.maintenance}/equipment/${equipmentId}/history`)
+    const list = unwrapList(
+      await api.get(endpoints.maintenance, { params: { equipment_id: equipmentId } })
     );
+    return list.map(normalizeMaintenance);
   },
 
   create: async (payload) => {
@@ -114,7 +270,42 @@ export const maintenanceApi = {
       mockMaintenance = [created, ...mockMaintenance];
       return created;
     }
-    return unwrapData(await api.post(endpoints.maintenance, payload));
+    const body = {
+      equipment_id: Number(payload.equipment_id),
+      maintenance_type: String(
+        payload.maintenance_type || payload.service_type || 'regular_service'
+      ).toLowerCase(),
+      description: payload.description || null,
+      meter_reading:
+        payload.meter_reading ?? payload.engine_hour_reading ?? undefined,
+      cost: payload.cost !== undefined && payload.cost !== '' ? Number(payload.cost) : 0,
+      maintenance_date:
+        payload.maintenance_date ||
+        payload.service_date ||
+        new Date().toISOString().slice(0, 10),
+      scheduled_end_date: payload.scheduled_end_date || null,
+      next_service_hours:
+        payload.next_service_hours ?? payload.next_service_threshold ?? undefined,
+      status: String(payload.status || 'pending').toLowerCase(),
+    };
+    return normalizeMaintenance(unwrapData(await api.post(endpoints.maintenance, body)));
+  },
+
+  update: async (id, payload) => {
+    if (USE_MOCK_DATA) return null;
+    const body = {
+      maintenance_type: payload.maintenance_type || payload.service_type,
+      description: payload.description,
+      meter_reading: payload.meter_reading ?? payload.engine_hour_reading,
+      cost: payload.cost,
+      maintenance_date: payload.maintenance_date ?? payload.service_date,
+      scheduled_end_date: payload.scheduled_end_date,
+      next_service_hours: payload.next_service_hours ?? payload.next_service_threshold,
+      status: payload.status ? String(payload.status).toLowerCase() : undefined,
+    };
+    return normalizeMaintenance(
+      unwrapData(await api.put(`${endpoints.maintenance}/${id}`, body))
+    );
   },
 
   reportBreakdown: async (payload) => {
@@ -129,7 +320,24 @@ export const maintenanceApi = {
       mockMaintenance = [created, ...mockMaintenance];
       return created;
     }
-    return unwrapData(await api.post(`${endpoints.maintenance}/breakdown`, payload));
+    return maintenanceApi.create({
+      ...payload,
+      maintenance_type: 'breakdown',
+      status: payload.status || 'pending',
+    });
+  },
+
+  usePart: async (maintenanceId, { spare_part_id, quantity_used }) => {
+    return unwrapData(
+      await api.post(`${endpoints.maintenance}/${maintenanceId}/parts`, {
+        spare_part_id: Number(spare_part_id),
+        quantity_used: Number(quantity_used),
+      })
+    );
+  },
+
+  getUsedParts: async (maintenanceId) => {
+    return unwrapList(await api.get(`${endpoints.maintenance}/${maintenanceId}/parts`));
   },
 };
 
@@ -138,7 +346,8 @@ export const sparePartsApi = {
     if (USE_MOCK_DATA) {
       return [...mockSpareParts];
     }
-    return unwrapList(await api.get(endpoints.spareParts, { params }));
+    const list = unwrapList(await api.get(endpoints.spareParts, { params }));
+    return list.map(normalizePart);
   },
 
   create: async (payload) => {
@@ -147,7 +356,16 @@ export const sparePartsApi = {
       mockSpareParts = [created, ...mockSpareParts];
       return created;
     }
-    return unwrapData(await api.post(endpoints.spareParts, payload));
+    const body = {
+      name: payload.name,
+      unit: payload.unit || 'pcs',
+      quantity: Number(payload.quantity ?? 0),
+      price: Number(payload.price ?? payload.unit_price ?? 0),
+      part_code: payload.part_code || null,
+      category: payload.category || null,
+      min_stock: Number(payload.min_stock ?? 0),
+    };
+    return normalizePart(unwrapData(await api.post(endpoints.spareParts, body)));
   },
 
   updateQuantity: async (id, payload) => {
@@ -157,6 +375,12 @@ export const sparePartsApi = {
       );
       return mockSpareParts.find((p) => String(p.id) === String(id));
     }
-    return unwrapData(await api.patch(`${endpoints.spareParts}/${id}/quantity`, payload));
+    return normalizePart(
+      unwrapData(
+        await api.put(`${endpoints.spareParts}/${id}`, {
+          quantity: Number(payload.quantity),
+        })
+      )
+    );
   },
 };

@@ -2,10 +2,23 @@ import pool from '../config/db.js';
 
 const one = async (sql, values = []) => (await pool.query(sql, values)).rows;
 
-export async function dashboard({ from_date, to_date } = {}) {
+function getSeasonRange(season) {
+  const year = new Date().getFullYear();
+  const s = String(season || '').trim().toLowerCase();
+  if (s === 'kharif') return { from: `${year}-06-01`, to: `${year}-10-31` };
+  if (s === 'rabi') return { from: `${year - 1}-11-01`, to: `${year}-03-31` };
+  if (s === 'zaid') return { from: `${year}-04-01`, to: `${year}-05-31` };
+  return null;
+}
+
+export async function dashboard({ from_date, to_date, season } = {}) {
+  const seasonRange = !from_date && !to_date ? getSeasonRange(season) : null;
   const rangeFrom =
-    from_date || new Date(new Date().getFullYear(), 3, 1).toISOString().slice(0, 10);
-  const rangeTo = to_date || new Date().toISOString().slice(0, 10);
+    from_date ||
+    seasonRange?.from ||
+    new Date(new Date().getFullYear(), 3, 1).toISOString().slice(0, 10);
+  const rangeTo =
+    to_date || seasonRange?.to || new Date().toISOString().slice(0, 10);
 
   const [
     headline,
@@ -32,10 +45,17 @@ export async function dashboard({ from_date, to_date } = {}) {
     one(
       `SELECT e.id, e.name, COALESCE(SUM(i.total_amount), 0) AS income
        FROM equipment e
-       LEFT JOIN booking_assignments ba ON ba.equipment_id = e.id
-       LEFT JOIN invoices i ON i.booking_id = ba.booking_id AND i.status <> 'cancelled'
+       LEFT JOIN booking_assignments ba
+         ON ba.equipment_id = e.id AND ba.status <> 'cancelled'
+       LEFT JOIN bookings b
+         ON b.id = ba.booking_id AND b.status <> 'cancelled'
+       LEFT JOIN invoices i
+         ON i.booking_id = b.id
+        AND i.status <> 'cancelled'
+        AND i.invoice_date BETWEEN $1 AND $2
        GROUP BY e.id, e.name
-       ORDER BY income DESC`
+       ORDER BY income DESC`,
+      [rangeFrom, rangeTo]
     ),
     one(
       `SELECT e.id,
@@ -45,14 +65,17 @@ export async function dashboard({ from_date, to_date } = {}) {
        LEFT JOIN (
          SELECT equipment_id, SUM(total_cost) AS fuel_cost
          FROM fuel_logs
+         WHERE date BETWEEN $1 AND $2
          GROUP BY equipment_id
        ) f ON f.equipment_id = e.id
        LEFT JOIN (
          SELECT equipment_id, SUM(cost) AS maintenance_cost
          FROM maintenance
+         WHERE maintenance_date BETWEEN $1 AND $2
          GROUP BY equipment_id
        ) m ON m.equipment_id = e.id
-       ORDER BY running_cost DESC`
+       ORDER BY running_cost DESC`,
+      [rangeFrom, rangeTo]
     ),
     one(
       `SELECT e.id,
@@ -60,10 +83,14 @@ export async function dashboard({ from_date, to_date } = {}) {
               COALESCE(SUM(w.actual_hours), 0) AS completed_hours,
               COALESCE(SUM(EXTRACT(EPOCH FROM (ba.end_time - ba.start_time)) / 3600), 0) AS scheduled_hours
        FROM equipment e
-       LEFT JOIN booking_assignments ba ON ba.equipment_id = e.id
+       LEFT JOIN booking_assignments ba
+         ON ba.equipment_id = e.id
+        AND ba.status <> 'cancelled'
+        AND ba.start_time::date BETWEEN $1 AND $2
        LEFT JOIN work_logs w ON w.booking_id = ba.booking_id AND w.completed_at IS NOT NULL
        GROUP BY e.id, e.name
-       ORDER BY completed_hours DESC`
+       ORDER BY completed_hours DESC`,
+      [rangeFrom, rangeTo]
     ),
     one(
       `SELECT e.id,
@@ -74,23 +101,30 @@ export async function dashboard({ from_date, to_date } = {}) {
                   - COALESCE(SUM(w.actual_hours) FILTER (WHERE w.completed_at IS NOT NULL), 0)
               ) AS idle_hours_available
        FROM equipment e
-       LEFT JOIN booking_assignments ba ON ba.equipment_id = e.id
+       LEFT JOIN booking_assignments ba
+         ON ba.equipment_id = e.id
+        AND ba.start_time::date BETWEEN $1 AND $2
        LEFT JOIN work_logs w ON w.booking_id = ba.booking_id
-       GROUP BY e.id, e.name`
+       GROUP BY e.id, e.name`,
+      [rangeFrom, rangeTo]
     ),
     one(
       `SELECT e.id, e.name, COALESCE(SUM(fl.total_cost), 0) AS fuel_expense
        FROM equipment e
-       LEFT JOIN fuel_logs fl ON fl.equipment_id = e.id
+       LEFT JOIN fuel_logs fl
+         ON fl.equipment_id = e.id AND fl.date BETWEEN $1 AND $2
        GROUP BY e.id, e.name
-       ORDER BY fuel_expense DESC`
+       ORDER BY fuel_expense DESC`,
+      [rangeFrom, rangeTo]
     ),
     one(
       `SELECT e.id, e.name, COALESCE(SUM(m.cost), 0) AS maintenance_expense
        FROM equipment e
-       LEFT JOIN maintenance m ON m.equipment_id = e.id
+       LEFT JOIN maintenance m
+         ON m.equipment_id = e.id AND m.maintenance_date BETWEEN $1 AND $2
        GROUP BY e.id, e.name
-       ORDER BY maintenance_expense DESC`
+       ORDER BY maintenance_expense DESC`,
+      [rangeFrom, rangeTo]
     ),
     one(
       `SELECT v.id, v.name, COALESCE(SUM(d.balance_amount), 0) AS outstanding_amount
@@ -123,7 +157,9 @@ export async function dashboard({ from_date, to_date } = {}) {
               COALESCE(SUM(amount), 0) AS amount,
               COALESCE(SUM(hours_worked), 0) AS hours
        FROM operator_payments
-       GROUP BY status`
+       WHERE payment_date BETWEEN $1 AND $2
+       GROUP BY status`,
+      [rangeFrom, rangeTo]
     ),
     one(
       `SELECT status, COUNT(*)::int AS equipment_count

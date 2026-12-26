@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, FileText, Printer, RefreshCw } from 'lucide-react';
+import { Eye, FileText, Plus, Printer, RefreshCw } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
-import { ErrorBanner } from '../components/StateMessage';
-import { billingApi } from '../services/api';
+import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import { billingApi, bookingsApi, toolRentalsApi } from '../services/api';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -20,7 +20,9 @@ function money(val) {
 }
 
 export default function Billing() {
+  const [activeTab, setActiveTab] = useState('invoices');
   const [invoices, setInvoices] = useState([]);
+  const [reminders, setReminders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -29,12 +31,26 @@ export default function Billing() {
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
+  const [genOpen, setGenOpen] = useState(false);
+  const [genSource, setGenSource] = useState('booking');
+  const [genTargetId, setGenTargetId] = useState('');
+  const [genDueDate, setGenDueDate] = useState('');
+  const [completedBookings, setCompletedBookings] = useState([]);
+  const [returnedRentals, setReturnedRentals] = useState([]);
+  const [genError, setGenError] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [success, setSuccess] = useState('');
+
   const loadInvoices = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const list = await billingApi.list();
+      const [list, remList] = await Promise.all([
+        billingApi.list(),
+        billingApi.getReminders().catch(() => []),
+      ]);
       setInvoices(list);
+      setReminders(remList);
     } catch (err) {
       setError(err?.message || 'Failed to load invoices.');
       setInvoices([]);
@@ -45,10 +61,11 @@ export default function Billing() {
 
   useEffect(() => {
     let active = true;
-    billingApi
-      .list()
-      .then((list) => {
-        if (active) setInvoices(list);
+    Promise.all([billingApi.list(), billingApi.getReminders().catch(() => [])])
+      .then(([list, remList]) => {
+        if (!active) return;
+        setInvoices(list);
+        setReminders(remList);
       })
       .catch((err) => {
         if (!active) return;
@@ -154,7 +171,52 @@ export default function Billing() {
     },
   ];
 
-  const jobItems = Array.isArray(selectedInvoice?.items)
+  const openGenerateModal = async () => {
+    setGenOpen(true);
+    setGenError('');
+    setGenTargetId('');
+    setGenDueDate('');
+    try {
+      const [bkList, trList] = await Promise.all([
+        bookingsApi.list({ status: 'completed' }).catch(() => []),
+        toolRentalsApi.listRentals({ status: 'returned' }).catch(() => []),
+      ]);
+      setCompletedBookings(bkList);
+      setReturnedRentals(trList);
+    } catch {
+      // Keep empty lists if unavailable
+    }
+  };
+
+  const handleGenerate = async (e) => {
+    e.preventDefault();
+    if (!genTargetId) {
+      setGenError('Select a completed booking or returned tool rental.');
+      return;
+    }
+    setGenerating(true);
+    setGenError('');
+    setSuccess('');
+    try {
+      const payload = genDueDate ? { due_date: genDueDate } : {};
+      if (genSource === 'booking') {
+        await billingApi.generateFromBooking(genTargetId, payload);
+      } else {
+        await billingApi.generateFromToolRental(genTargetId, payload);
+      }
+      setSuccess('Invoice generated successfully.');
+      setGenOpen(false);
+      await loadInvoices();
+    } catch (err) {
+      setGenError(err?.message || 'Failed to generate invoice.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const jobItems = Array.isArray(selectedInvoice?.line_items)
+    ? selectedInvoice.line_items
+    : Array.isArray(selectedInvoice?.items)
     ? selectedInvoice.items
     : Array.isArray(selectedInvoice?.jobs)
     ? selectedInvoice.jobs
@@ -166,14 +228,40 @@ export default function Billing() {
         title="Invoices"
         description="Review generated invoices, job breakdowns, payments received, and outstanding balances."
         actions={
-          <Button variant="outline" icon={RefreshCw} onClick={loadInvoices} disabled={loading}>
-            Refresh
-          </Button>
+          <>
+            <Button variant="outline" icon={RefreshCw} onClick={loadInvoices} disabled={loading}>
+              Refresh
+            </Button>
+            <Button variant="primary" icon={Plus} onClick={openGenerateModal}>
+              Generate Invoice
+            </Button>
+          </>
         }
       />
 
+      {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadInvoices} />}
 
+      <div className="tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
+          onClick={() => setActiveTab('invoices')}
+        >
+          Invoices ({invoices.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'reminders' ? 'active' : ''}`}
+          onClick={() => setActiveTab('reminders')}
+        >
+          Payment Reminders ({reminders.length})
+        </button>
+      </div>
+
+      {activeTab === 'invoices' ? (
       <section className="card">
         <div className="card-header">
           <div className="filter-bar" style={{ width: '100%' }}>
@@ -203,6 +291,38 @@ export default function Billing() {
           emptyDescription="Generated invoices from completed jobs and tool rentals will appear here."
         />
       </section>
+      ) : (
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Pending Payment Reminders</h3>
+            <p className="card-subtitle">Unpaid and partially paid invoices ordered by due date</p>
+          </div>
+        </div>
+        <DataTable
+          columns={[
+            { key: 'id', label: 'Invoice #', render: (r) => `#${r.id}` },
+            { key: 'farmer_name', label: 'Farmer', render: (r) => r.farmer_name || '—' },
+            { key: 'phone', label: 'Phone', render: (r) => r.phone || '—' },
+            {
+              key: 'due_date',
+              label: 'Due Date',
+              render: (r) => (r.due_date ? String(r.due_date).slice(0, 10) : '—'),
+            },
+            {
+              key: 'balance_amount',
+              label: 'Balance Due',
+              render: (r) => money(r.balance_amount),
+            },
+          ]}
+          rows={reminders}
+          loading={loading}
+          emptyIcon={FileText}
+          emptyTitle="No pending reminders"
+          emptyDescription="All invoices are fully paid."
+        />
+      </section>
+      )}
 
       <Modal
         isOpen={Boolean(selectedInvoice)}
@@ -293,8 +413,8 @@ export default function Billing() {
                     <thead>
                       <tr>
                         <th>Description / Job</th>
-                        <th>Hours</th>
-                        <th>Acres</th>
+                        <th>Qty</th>
+                        <th>Unit</th>
                         <th>Rate</th>
                         <th>Amount</th>
                       </tr>
@@ -303,9 +423,9 @@ export default function Billing() {
                       {jobItems.map((item, idx) => (
                         <tr key={item.id ?? idx}>
                           <td>{item.description || item.equipment_name || item.tool_name || `Job ${idx + 1}`}</td>
-                          <td>{item.actual_hours ?? item.hours ?? '—'}</td>
-                          <td>{item.actual_acres ?? item.acres ?? '—'}</td>
-                          <td>{item.rate !== undefined ? `₹${item.rate}` : '—'}</td>
+                          <td>{item.quantity ?? item.actual_hours ?? item.actual_acres ?? '—'}</td>
+                          <td>{item.unit || '—'}</td>
+                          <td>{item.unit_rate !== undefined || item.rate !== undefined ? `₹${item.unit_rate ?? item.rate}` : '—'}</td>
                           <td>{money(item.amount ?? item.subtotal)}</td>
                         </tr>
                       ))}
@@ -350,6 +470,80 @@ export default function Billing() {
             </div>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        isOpen={genOpen}
+        title="Generate Invoice"
+        subtitle="Create an invoice from a completed booking or returned tool rental."
+        onClose={() => !generating && setGenOpen(false)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setGenOpen(false)} disabled={generating}>
+              Cancel
+            </Button>
+            <Button type="submit" form="generate-invoice-form" variant="primary" disabled={generating}>
+              {generating ? 'Generating...' : 'Generate Invoice'}
+            </Button>
+          </>
+        }
+      >
+        <form id="generate-invoice-form" onSubmit={handleGenerate} noValidate>
+          {genError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={genError} onClose={() => setGenError('')} />
+            </div>
+          )}
+          <div className="form-grid">
+            <InputField
+              label="Invoice Source"
+              name="genSource"
+              as="select"
+              options={[
+                { value: 'booking', label: 'Completed Booking' },
+                { value: 'tool_rental', label: 'Returned Tool Rental' },
+              ]}
+              value={genSource}
+              onChange={(e) => {
+                setGenSource(e.target.value);
+                setGenTargetId('');
+              }}
+              disabled={generating}
+            />
+            <InputField
+              label="Due Date (Optional)"
+              name="genDueDate"
+              type="date"
+              value={genDueDate}
+              onChange={(e) => setGenDueDate(e.target.value)}
+              disabled={generating}
+            />
+            <InputField
+              label={genSource === 'booking' ? 'Completed Booking' : 'Returned Tool Rental'}
+              name="genTargetId"
+              as="select"
+              placeholder={
+                genSource === 'booking' ? 'Select completed booking' : 'Select returned tool rental'
+              }
+              options={
+                genSource === 'booking'
+                  ? completedBookings.map((b) => ({
+                      value: String(getId(b)),
+                      label: `#${getId(b)} — ${b.farmer_name || 'Farmer'} (${b.equipment_type || ''})`,
+                    }))
+                  : returnedRentals.map((r) => ({
+                      value: String(getId(r)),
+                      label: `#${getId(r)} — ${r.farmer_name || 'Farmer'} (${r.equipment_name || r.tool_name || ''})`,
+                    }))
+              }
+              value={genTargetId}
+              onChange={(e) => setGenTargetId(e.target.value)}
+              required
+              fullWidth
+              disabled={generating}
+            />
+          </div>
+        </form>
       </Modal>
     </div>
   );

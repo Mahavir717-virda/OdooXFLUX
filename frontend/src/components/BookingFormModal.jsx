@@ -21,13 +21,16 @@ function buildInitialForm(editingBooking) {
       village_id: String(editingBooking.village_id ?? editingBooking.village?.id ?? ''),
       field_id: String(editingBooking.field_id ?? editingBooking.field?.id ?? ''),
       area_acres: editingBooking.area_acres ?? editingBooking.area ?? '',
-      equipment_type:
-        editingBooking.equipment_type || editingBooking.equipmentType || 'Tractor',
+      equipment_type: String(
+        editingBooking.equipment_type || editingBooking.equipmentType || 'tractor'
+      ).toLowerCase(),
       crop: String(editingBooking.crop || 'soybean').toLowerCase(),
       requested_date: editingBooking.requested_date
         ? String(editingBooking.requested_date).slice(0, 10)
         : '',
-      request_source: editingBooking.request_source || editingBooking.source || 'phone',
+      request_source: String(
+        editingBooking.request_source || editingBooking.source || 'phone'
+      ).toLowerCase(),
       notes: editingBooking.notes || '',
       voice_note_url:
         editingBooking.voice_note_url || editingBooking.voiceNoteUrl || '',
@@ -38,7 +41,7 @@ function buildInitialForm(editingBooking) {
     village_id: '',
     field_id: '',
     area_acres: '',
-    equipment_type: 'Tractor',
+    equipment_type: 'tractor',
     crop: 'soybean',
     requested_date: '',
     request_source: 'phone',
@@ -61,6 +64,44 @@ function BookingFormContent({
   const [savedFields, setSavedFields] = useState([]);
   const [fieldsLoading, setFieldsLoading] = useState(false);
   const [areaHelper, setAreaHelper] = useState('');
+  const [bighaValue, setBighaValue] = useState('');
+  const [bighaFactor, setBighaFactor] = useState('0.625');
+  const [newFieldName, setNewFieldName] = useState('');
+  const [savingField, setSavingField] = useState(false);
+
+  const handleConvertBigha = () => {
+    const b = Number(bighaValue);
+    const f = Number(bighaFactor || 0.625);
+    if (b > 0 && f > 0) {
+      const acres = (b * f).toFixed(2);
+      setForm((prev) => ({ ...prev, area_acres: acres }));
+      setAreaHelper(`Converted ${b} bigha × ${f} = ${acres} acres.`);
+      if (fieldErrors.area_acres) setFieldErrors((prev) => ({ ...prev, area_acres: '' }));
+    }
+  };
+
+  const handleSaveField = async () => {
+    if (!form.farmer_id || !newFieldName.trim() || !(Number(form.area_acres) > 0)) return;
+    setSavingField(true);
+    try {
+      const saved = await fieldsApi.create({
+        farmer_id: form.farmer_id,
+        village_id: form.village_id || undefined,
+        name: newFieldName.trim(),
+        area_acres: Number(form.area_acres),
+        area_bigha: bighaValue ? Number(bighaValue) : undefined,
+        bigha_to_acres_factor: Number(bighaFactor || 0.625),
+      });
+      setSavedFields((prev) => [saved, ...prev]);
+      setForm((prev) => ({ ...prev, field_id: String(saved.id) }));
+      setNewFieldName('');
+      setAreaHelper('Field saved in acres for future bookings.');
+    } catch {
+      setAreaHelper('Could not save field.');
+    } finally {
+      setSavingField(false);
+    }
+  };
 
   // Fetch saved fields when a farmer is selected so returning farmers do not re-enter area
   useEffect(() => {
@@ -257,6 +298,60 @@ function BookingFormContent({
           required
           disabled={submitting}
         />
+
+        <div className="form-field" style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <div style={{ flex: '1 1 110px' }}>
+            <InputField
+              label="Bigha"
+              name="bigha_input"
+              type="number"
+              min="0"
+              step="0.1"
+              value={bighaValue}
+              onChange={(e) => setBighaValue(e.target.value)}
+              placeholder="e.g. 12"
+              disabled={submitting}
+            />
+          </div>
+          <div style={{ flex: '0 1 120px' }}>
+            <InputField
+              label="Bigha → Acre factor"
+              name="bigha_factor"
+              type="number"
+              min="0.01"
+              step="0.005"
+              value={bighaFactor}
+              onChange={(e) => setBighaFactor(e.target.value)}
+              disabled={submitting}
+            />
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleConvertBigha} disabled={submitting || !bighaValue}>
+            Convert to Acres
+          </Button>
+          {form.farmer_id && (
+            <>
+              <div style={{ flex: '1 1 140px' }}>
+                <InputField
+                  label="Save field name"
+                  name="save_field_name"
+                  value={newFieldName}
+                  onChange={(e) => setNewFieldName(e.target.value)}
+                  placeholder="e.g. North Plot"
+                  disabled={submitting || savingField}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleSaveField}
+                disabled={submitting || savingField || !newFieldName.trim() || !(Number(form.area_acres) > 0)}
+              >
+                {savingField ? 'Saving...' : 'Save Field'}
+              </Button>
+            </>
+          )}
+        </div>
 
         <InputField
           label="Equipment Type"

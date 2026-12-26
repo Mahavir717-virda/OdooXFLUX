@@ -63,6 +63,26 @@ export async function recordPayment({
   }
 }
 
+export async function listPayments({ invoice_id, payment_method } = {}) {
+  const r = await pool.query(
+    `SELECT p.*,
+            i.booking_id,
+            i.tool_rental_id,
+            u.name AS farmer_name
+     FROM payments p
+     JOIN invoices i ON i.id = p.invoice_id
+     LEFT JOIN bookings b ON b.id = i.booking_id
+     LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id
+     LEFT JOIN farmers f ON f.id = COALESCE(b.farmer_id, tr.farmer_id)
+     LEFT JOIN users u ON u.id = f.user_id
+     WHERE ($1::int IS NULL OR p.invoice_id = $1)
+       AND ($2::text IS NULL OR p.payment_method = $2)
+     ORDER BY p.payment_date DESC, p.id DESC`,
+    [invoice_id || null, payment_method || null]
+  );
+  return r.rows;
+}
+
 export async function paymentHistory(invoiceId) {
   const r = await pool.query(
     'SELECT * FROM payments WHERE invoice_id=$1 ORDER BY payment_date DESC,id DESC',
@@ -202,6 +222,40 @@ export async function updateSubsidy(id, { status, claimed_amount, claim_date }) 
   const r = await pool.query(
     'UPDATE subsidy_claims SET status=COALESCE($1,status),claimed_amount=COALESCE($2,claimed_amount),claim_date=COALESCE($3,claim_date) WHERE id=$4 RETURNING *',
     [status ?? null, claimed_amount ?? null, claim_date ?? null, id]
+  );
+  return r.rows[0] || null;
+}
+
+export async function listEmis({ status, equipment_id } = {}) {
+  const r = await pool.query(
+    `SELECT em.*, e.name AS equipment_name
+     FROM tractor_emis em
+     JOIN equipment e ON e.id = em.equipment_id
+     WHERE ($1::text IS NULL OR em.status = $1)
+       AND ($2::int IS NULL OR em.equipment_id = $2)
+     ORDER BY em.due_date ASC, em.id DESC`,
+    [status || null, equipment_id || null]
+  );
+  return r.rows;
+}
+
+export async function createEmi({ equipment_id, lender_name, emi_amount, due_date }) {
+  const r = await pool.query(
+    `INSERT INTO tractor_emis (equipment_id, lender_name, emi_amount, due_date, status)
+     VALUES ($1, $2, $3, $4, 'pending')
+     RETURNING *`,
+    [equipment_id, lender_name || null, emi_amount, due_date]
+  );
+  return r.rows[0];
+}
+
+export async function payEmi(id, paid_date) {
+  const r = await pool.query(
+    `UPDATE tractor_emis
+     SET status = 'paid', paid_date = COALESCE($1, CURRENT_DATE)
+     WHERE id = $2 AND status = 'pending'
+     RETURNING *`,
+    [paid_date || null, id]
   );
   return r.rows[0] || null;
 }

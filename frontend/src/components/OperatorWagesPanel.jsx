@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CreditCard, History, RefreshCw, UserCog } from 'lucide-react';
+import { CreditCard, History, Plus, RefreshCw, UserCog } from 'lucide-react';
 import DataTable from './DataTable';
 import Button from './Button';
 import InputField from './InputField';
 import Modal from './Modal';
 import StatusBadge from './StatusBadge';
 import { ErrorBanner, SuccessBanner } from './StateMessage';
-import { wagesApi } from '../services/api';
+import { bookingsApi, wagesApi } from '../services/api';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -33,6 +33,17 @@ export default function OperatorWagesPanel() {
   });
   const [payError, setPayError] = useState('');
   const [paying, setPaying] = useState(false);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [completedBookings, setCompletedBookings] = useState([]);
+  const [createForm, setCreateForm] = useState({
+    booking_id: '',
+    amount: '',
+    status: 'pending',
+    payment_date: '',
+  });
+  const [createError, setCreateError] = useState('');
+  const [creating, setCreating] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -72,6 +83,43 @@ export default function OperatorWagesPanel() {
       active = false;
     };
   }, []);
+
+  const openCreateWage = async () => {
+    setCreateOpen(true);
+    setCreateError('');
+    setCreateForm({
+      booking_id: '',
+      amount: '',
+      status: 'pending',
+      payment_date: new Date().toISOString().slice(0, 10),
+    });
+    try {
+      setCompletedBookings(await bookingsApi.list({ status: 'completed' }));
+    } catch {
+      setCompletedBookings([]);
+    }
+  };
+
+  const handleCreateWage = async (e) => {
+    e.preventDefault();
+    if (!createForm.booking_id || createForm.amount === '' || Number(createForm.amount) < 0) {
+      setCreateError('Select a completed booking and enter a valid non-negative amount.');
+      return;
+    }
+    setCreating(true);
+    setCreateError('');
+    setSuccess('');
+    try {
+      await wagesApi.create(createForm);
+      setSuccess('Operator wage record created.');
+      setCreateOpen(false);
+      await loadData();
+    } catch (err) {
+      setCreateError(err?.message || 'Failed to record operator wage.');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const handlePaySubmit = async (e) => {
     e.preventDefault();
@@ -193,9 +241,14 @@ export default function OperatorWagesPanel() {
             <h3 className="card-title">Operator Wages</h3>
             <p className="card-subtitle">Hours worked, amount payable, and payout status</p>
           </div>
-          <Button variant="outline" size="sm" icon={RefreshCw} onClick={loadData} disabled={loading}>
-            Refresh
-          </Button>
+          <div className="filter-bar">
+            <Button variant="outline" size="sm" icon={RefreshCw} onClick={loadData} disabled={loading}>
+              Refresh
+            </Button>
+            <Button variant="primary" size="sm" icon={Plus} onClick={openCreateWage}>
+              Record Wage
+            </Button>
+          </div>
         </div>
         <DataTable
           columns={wageColumns}
@@ -286,6 +339,79 @@ export default function OperatorWagesPanel() {
               onChange={(e) => setPayForm((p) => ({ ...p, reference: e.target.value }))}
               placeholder="UPI ref or receipt #"
               disabled={paying}
+            />
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={createOpen}
+        title="Record Operator Wage"
+        subtitle="Create a wage entry for a completed booking with an assigned operator."
+        onClose={() => !creating && setCreateOpen(false)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
+              Cancel
+            </Button>
+            <Button type="submit" form="create-wage-form" variant="primary" disabled={creating}>
+              {creating ? 'Saving...' : 'Save Wage'}
+            </Button>
+          </>
+        }
+      >
+        <form id="create-wage-form" onSubmit={handleCreateWage} noValidate>
+          {createError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={createError} onClose={() => setCreateError('')} />
+            </div>
+          )}
+          <div className="form-grid">
+            <InputField
+              label="Completed Booking"
+              name="booking_id"
+              as="select"
+              placeholder="Select completed booking"
+              options={completedBookings.map((b) => ({
+                value: String(getId(b)),
+                label: `#${getId(b)} — ${b.farmer_name || 'Farmer'} (${b.equipment_type || ''})`,
+              }))}
+              value={createForm.booking_id}
+              onChange={(e) => setCreateForm((p) => ({ ...p, booking_id: e.target.value }))}
+              required
+              fullWidth
+              disabled={creating}
+            />
+            <InputField
+              label="Wage Amount (₹)"
+              name="amount"
+              type="number"
+              min="0"
+              step="0.01"
+              value={createForm.amount}
+              onChange={(e) => setCreateForm((p) => ({ ...p, amount: e.target.value }))}
+              required
+              disabled={creating}
+            />
+            <InputField
+              label="Status"
+              name="status"
+              as="select"
+              options={[
+                { value: 'pending', label: 'Pending' },
+                { value: 'paid', label: 'Paid' },
+              ]}
+              value={createForm.status}
+              onChange={(e) => setCreateForm((p) => ({ ...p, status: e.target.value }))}
+              disabled={creating}
+            />
+            <InputField
+              label="Date"
+              name="payment_date"
+              type="date"
+              value={createForm.payment_date}
+              onChange={(e) => setCreateForm((p) => ({ ...p, payment_date: e.target.value }))}
+              disabled={creating}
             />
           </div>
         </form>

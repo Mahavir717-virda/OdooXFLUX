@@ -9,16 +9,7 @@ import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { equipmentApi } from '../services/api';
 
-const EQUIPMENT_TYPES = [
-  'Tractor',
-  'Harvester',
-  'Rotavator',
-  'Seed Drill',
-  'Cultivator',
-  'Sprayer',
-  'Thresher',
-  'Trailer',
-];
+import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
 
 const RATE_UNITS = [
   { value: 'hour', label: 'Per Hour' },
@@ -26,16 +17,22 @@ const RATE_UNITS = [
   { value: 'day', label: 'Per Day' },
 ];
 
-const STATUS_OPTIONS = ['Available', 'Rented', 'Maintenance', 'Inactive'];
+const STATUS_OPTIONS = [
+  { value: 'available', label: 'Available' },
+  { value: 'booked', label: 'Booked' },
+  { value: 'in_use', label: 'In Use' },
+  { value: 'maintenance', label: 'Maintenance' },
+  { value: 'retired', label: 'Retired' },
+];
 
 const EMPTY_FORM = {
   code: '',
   name: '',
-  type: 'Tractor',
+  type: 'tractor',
   model: '',
   rental_rate: '',
   rate_unit: 'hour',
-  status: 'Available',
+  status: 'available',
   meter_reading: '',
 };
 
@@ -123,11 +120,11 @@ export default function Equipment() {
     setForm({
       code: item.code || '',
       name: item.name || '',
-      type: item.type || item.category || 'Tractor',
+      type: String(item.type || item.equipment_type || 'tractor').toLowerCase(),
       model: item.model || '',
       rental_rate: item.rental_rate ?? item.rate ?? '',
-      rate_unit: item.rate_unit || item.unit || 'hour',
-      status: item.status || 'Available',
+      rate_unit: String(item.rate_unit || item.rental_unit || 'hour').toLowerCase(),
+      status: String(item.status || 'available').toLowerCase(),
       meter_reading: item.meter_reading ?? item.meterReading ?? '',
     });
     setFieldErrors({});
@@ -196,7 +193,11 @@ export default function Equipment() {
   const columns = [
     { key: 'code', label: 'Code', render: (row) => row.code || '—' },
     { key: 'name', label: 'Equipment Name' },
-    { key: 'type', label: 'Type', render: (row) => row.type || row.category || '—' },
+    {
+      key: 'type',
+      label: 'Type',
+      render: (row) => formatLabel(row.type || row.equipment_type || row.category),
+    },
     {
       key: 'rental_rate',
       label: 'Rental Rate',

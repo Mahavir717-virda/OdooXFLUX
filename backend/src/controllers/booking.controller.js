@@ -22,10 +22,42 @@ function validate(body, creating = false) {
   return null;
 }
 
+export async function createBulk(req, res, next) {
+  try {
+    const { farmer_ids, equipment_type, requested_date } = req.body;
+    if (!Array.isArray(farmer_ids) || farmer_ids.length === 0) {
+      return sendError(res, 'farmer_ids array is required and cannot be empty.', 400);
+    }
+    if (!equipment_type || !requested_date) {
+      return sendError(res, 'equipment_type and requested_date are required.', 400);
+    }
+    const err = validate({ ...req.body, farmer_id: farmer_ids[0] }, true);
+    if (err) return sendError(res, err, 400);
+    const created = await bookings.createBulkBookings({
+      ...req.body,
+      crop: req.body.crop?.toLowerCase(),
+    });
+    return sendSuccess(
+      res,
+      `${created.length} group bookings created successfully`,
+      created,
+      201
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
 export async function create(req, res, next) {
   try {
     const error = validate(req.body, true);
     if (error) return sendError(res, error, 400);
+    if (
+      req.user?.role === 'farmer' &&
+      !(await bookings.farmerOwnsProfile(req.body.farmer_id, req.user.id))
+    ) {
+      return sendError(res, 'Access denied. You can only create bookings for your own profile.', 403);
+    }
     const booking = await bookings.createBooking({
       ...req.body,
       crop: req.body.crop?.toLowerCase(),
@@ -38,10 +70,16 @@ export async function create(req, res, next) {
 
 export async function list(req, res, next) {
   try {
+    const filters = { ...req.query };
+    if (req.user?.role === 'farmer') {
+      filters.farmer_user_id = req.user.id;
+    } else if (req.user?.role === 'operator') {
+      filters.operator_user_id = req.user.id;
+    }
     return sendSuccess(
       res,
       'Bookings fetched successfully',
-      await bookings.listBookings(req.query)
+      await bookings.listBookings(filters)
     );
   } catch (e) {
     next(e);
@@ -51,9 +89,19 @@ export async function list(req, res, next) {
 export async function getById(req, res, next) {
   try {
     const booking = await bookings.getBookingById(req.params.id);
-    return booking
-      ? sendSuccess(res, 'Booking fetched successfully', booking)
-      : sendError(res, 'Booking not found.', 404);
+    if (!booking) return sendError(res, 'Booking not found.', 404);
+
+    if (req.user?.role === 'farmer' && booking.farmer_user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only view your own bookings.', 403);
+    }
+    if (
+      req.user?.role === 'operator' &&
+      !booking.assignments.some((a) => a.operator_user_id === req.user.id && a.status !== 'cancelled')
+    ) {
+      return sendError(res, 'Access denied. You can only view bookings assigned to you.', 403);
+    }
+
+    return sendSuccess(res, 'Booking fetched successfully', booking);
   } catch (e) {
     next(e);
   }
@@ -65,6 +113,13 @@ export async function update(req, res, next) {
     if (error) return sendError(res, error, 400);
     if (req.body.status === 'cancelled')
       return sendError(res, 'Use the cancellation endpoint so active assignments are released.', 400);
+
+    const existing = await bookings.getBookingById(req.params.id);
+    if (!existing) return sendError(res, 'Booking not found.', 404);
+    if (req.user?.role === 'farmer' && existing.farmer_user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only update your own bookings.', 403);
+    }
+
     const booking = await bookings.updateBooking(req.params.id, {
       ...req.body,
       crop: req.body.crop?.toLowerCase(),
@@ -79,6 +134,12 @@ export async function update(req, res, next) {
 
 export async function cancel(req, res, next) {
   try {
+    const existing = await bookings.getBookingById(req.params.id);
+    if (!existing) return sendError(res, 'Booking not found.', 404);
+    if (req.user?.role === 'farmer' && existing.farmer_user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only cancel your own bookings.', 403);
+    }
+
     const booking = await bookings.cancelBooking(req.params.id);
     return booking
       ? sendSuccess(res, 'Booking cancelled successfully', booking)

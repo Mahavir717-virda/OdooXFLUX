@@ -2,6 +2,7 @@ import { useState } from 'react';
 import PageHeader from '../components/PageHeader';
 import OperatorWagesPanel from '../components/OperatorWagesPanel';
 import SubsidyPanel from '../components/SubsidyPanel';
+import EmiPanel from '../components/EmiPanel';
 
 export default function Reports() {
   const [activeTab, setActiveTab] = useState('wages');
@@ -10,7 +11,7 @@ export default function Reports() {
     <div className="page">
       <PageHeader
         title="Wages, Subsidies & Reports"
-        description="Manage operator wage payouts and configurable harvester subsidy claims."
+        description="Manage operator wage payouts, harvester subsidy claims, and tractor loan EMIs."
       />
 
       <div className="tabs" role="tablist">
@@ -30,9 +31,23 @@ export default function Reports() {
         >
           Subsidy Tracking
         </button>
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'emis' ? 'active' : ''}`}
+          onClick={() => setActiveTab('emis')}
+        >
+          Loan EMIs
+        </button>
       </div>
 
-      {activeTab === 'wages' ? <OperatorWagesPanel /> : <SubsidyPanel />}
+      {activeTab === 'wages' ? (
+        <OperatorWagesPanel />
+      ) : activeTab === 'subsidies' ? (
+        <SubsidyPanel />
+      ) : (
+        <EmiPanel />
+      )}
     </div>
   );
 }

@@ -97,6 +97,9 @@ export default function SparePartsPanel() {
     if (form.min_stock === '' || Number(form.min_stock) < 0) {
       errors.min_stock = 'Enter valid low-stock threshold.';
     }
+    if (form.unit_price === '' || Number(form.unit_price) < 0) {
+      errors.unit_price = 'Enter valid price (0 or more).';
+    }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -325,6 +328,18 @@ export default function SparePartsPanel() {
               value={form.min_stock}
               onChange={(e) => setForm((p) => ({ ...p, min_stock: e.target.value }))}
               error={fieldErrors.min_stock}
+              required
+              disabled={submitting}
+            />
+            <InputField
+              label="Unit Price (₹)"
+              name="unit_price"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.unit_price}
+              onChange={(e) => setForm((p) => ({ ...p, unit_price: e.target.value }))}
+              error={fieldErrors.unit_price}
               required
               disabled={submitting}
             />

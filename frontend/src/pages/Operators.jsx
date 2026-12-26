@@ -9,15 +9,21 @@ import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { operatorsApi } from '../services/api';
 
-const AVAILABILITY_OPTIONS = ['Available', 'Assigned', 'Inactive'];
+const AVAILABILITY_OPTIONS = [
+  { value: 'available', label: 'Available' },
+  { value: 'assigned', label: 'Assigned' },
+  { value: 'on_leave', label: 'On Leave' },
+  { value: 'inactive', label: 'Inactive' },
+];
 
 const EMPTY_FORM = {
   name: '',
   phone: '',
   email: '',
+  password: '',
   license_number: '',
   skills: '',
-  availability_status: 'Available',
+  availability_status: 'available',
 };
 
 function getOperatorId(row) {
@@ -106,7 +112,9 @@ export default function Operators() {
       email: op.email || '',
       license_number: op.license_number || op.licenseNo || '',
       skills: Array.isArray(op.skills) ? op.skills.join(', ') : op.skills || '',
-      availability_status: op.availability_status || op.status || 'Available',
+      availability_status: String(
+        op.availability_status || op.status || 'available'
+      ).toLowerCase(),
     });
     setFieldErrors({});
     setFormError('');
@@ -120,6 +128,9 @@ export default function Operators() {
       errors.phone = 'Phone number is required.';
     } else if (form.phone.replace(/[^\d]/g, '').length < 10) {
       errors.phone = 'Enter a valid phone number (at least 10 digits).';
+    }
+    if (!editingOperator && (!form.password || form.password.length < 6)) {
+      errors.password = 'Initial password must be at least 6 characters.';
     }
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       errors.email = 'Enter a valid email address.';
@@ -147,6 +158,7 @@ export default function Operators() {
       name: form.name.trim(),
       phone: form.phone.trim(),
       email: form.email.trim() || undefined,
+      password: !editingOperator ? form.password : undefined,
       license_number: form.license_number.trim() || undefined,
       skills: form.skills.trim() || undefined,
       availability_status: form.availability_status,
@@ -316,8 +328,21 @@ export default function Operators() {
               onChange={handleFieldChange}
               error={fieldErrors.email}
               placeholder="Optional email address"
-              disabled={submitting}
+              disabled={submitting || Boolean(editingOperator)}
             />
+            {!editingOperator && (
+              <InputField
+                label="Initial Password"
+                name="password"
+                type="password"
+                value={form.password}
+                onChange={handleFieldChange}
+                error={fieldErrors.password}
+                placeholder="Min 6 characters for login account"
+                required
+                disabled={submitting}
+              />
+            )}
             <InputField
               label="License Number"
               name="license_number"

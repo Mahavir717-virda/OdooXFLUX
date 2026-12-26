@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
 
 const TOKEN_STORAGE_KEY = 'dharti_token';
 
@@ -118,25 +118,30 @@ export const endpoints = {
   },
   dashboard: '/reports/dashboard',
   farmers: '/farmers',
+  groups: '/groups',
+  fields: '/fields',
   villages: '/villages',
   equipment: '/equipment',
   operators: '/operators',
   bookings: '/bookings',
-  fields: '/fields',
-  schedule: '/bookings/schedule',
-  availability: '/bookings/availability',
-  conflicts: '/bookings/conflicts',
-  rainfall: '/rainfall',
-  workTracking: '/work-tracking',
+  scheduling: '/scheduling',
+  schedule: '/scheduling/assignments',
+  availability: '/scheduling/availability/equipment',
+  operatorAvailability: '/scheduling/availability/operators',
+  travelTimes: '/scheduling/travel-times',
+  rainfall: '/scheduling/rainfall',
+  rainfallSummary: '/scheduling/rainfall/summary',
+  workTracking: '/work',
   toolRentals: '/tool-rentals',
-  tools: '/tools',
   maintenance: '/maintenance',
-  spareParts: '/spare-parts',
-  fuelRecords: '/fuel-records',
+  spareParts: '/maintenance/parts',
+  fuelRecords: '/fuel',
   invoices: '/billing',
+  dues: '/billing/dues',
+  reminders: '/billing/reminders',
   payments: '/payments',
-  wages: '/wages',
-  subsidies: '/subsidies',
+  wages: '/payments/wages',
+  subsidies: '/payments/subsidies',
   reports: '/reports',
   settings: '/settings',
 };

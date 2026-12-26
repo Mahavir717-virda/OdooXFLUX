@@ -16,10 +16,10 @@ import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
-import { workTrackingApi } from '../services/api';
+import { API_BASE_URL, workTrackingApi } from '../services/api';
 
 function getId(item) {
-  return item?.id ?? item?._id;
+  return item?.booking_id ?? item?.id ?? item?._id;
 }
 
 export default function WorkTracking() {
@@ -45,7 +45,7 @@ export default function WorkTracking() {
     actual_hours: '',
     actual_area_acres: '',
     notes: '',
-    photo_file: null,
+    photo_url: '',
   });
   const [completeErrors, setCompleteErrors] = useState({});
   const [completeError, setCompleteError] = useState('');
@@ -122,7 +122,7 @@ export default function WorkTracking() {
       actual_hours: '',
       actual_area_acres: job.area_acres ?? job.planned_area_acres ?? '',
       notes: '',
-      photo_file: null,
+      photo_url: job.photo_url || '',
     });
     setCompleteErrors({});
     setCompleteError('');
@@ -162,23 +162,20 @@ export default function WorkTracking() {
     setSuccess('');
 
     try {
-      if (completeForm.photo_file) {
-        const formData = new FormData();
-        formData.append('end_meter_reading', String(completeForm.end_meter_reading));
-        formData.append('actual_hours', String(completeForm.actual_hours));
-        formData.append('actual_area_acres', String(completeForm.actual_area_acres));
-        if (completeForm.notes.trim()) formData.append('notes', completeForm.notes.trim());
-        formData.append('photo', completeForm.photo_file);
-        await workTrackingApi.completeJob(getId(completingJob), formData, true);
-      } else {
-        await workTrackingApi.completeJob(getId(completingJob), {
-          end_meter_reading: Number(completeForm.end_meter_reading),
-          actual_hours: Number(completeForm.actual_hours),
-          actual_area_acres: Number(completeForm.actual_area_acres),
-          notes: completeForm.notes.trim() || undefined,
-        });
-      }
-      setSuccess('Work completion submitted successfully.');
+      await workTrackingApi.completeJob(getId(completingJob), {
+        end_meter: Number(completeForm.end_meter_reading),
+        end_meter_reading: Number(completeForm.end_meter_reading),
+        actual_hours: Number(completeForm.actual_hours),
+        actual_area_acres: Number(completeForm.actual_area_acres),
+        photo_url: completeForm.photo_url.trim() || undefined,
+        notes: completeForm.notes.trim() || undefined,
+      }).then((res) => {
+        setSuccess(
+          res?.follow_up_booking
+            ? `Work completed. Straw reaper follow-up booking #${res.follow_up_booking.id} created automatically.`
+            : 'Work completion submitted successfully.'
+        );
+      });
       setCompletingJob(null);
       await loadJobs();
     } catch (err) {
@@ -252,8 +249,16 @@ export default function WorkTracking() {
       label: 'Actions',
       render: (row) => {
         const status = String(row.status || '').toLowerCase();
-        const canStart = status === 'scheduled' || status === 'assigned' || status === 'pending';
-        const canComplete = status === 'in progress' || status === 'started';
+        const isOperator = role === ROLES.OPERATOR;
+        const canStart =
+          isOperator &&
+          (status === 'scheduled' ||
+            status === 'assigned' ||
+            status === 'en_route' ||
+            status === 'pending');
+        const canComplete =
+          isOperator &&
+          (status === 'in progress' || status === 'in_progress' || status === 'started');
 
         return (
           <div className="row-actions">
@@ -558,22 +563,36 @@ export default function WorkTracking() {
               disabled={completing}
             />
             <div className="form-field">
-              <label className="form-label" htmlFor="completed-field-photo">
-                Completed Field Photo
+              <label className="form-label" htmlFor="work-photo-file">
+                Upload Completed Field Photo
               </label>
               <input
-                id="completed-field-photo"
+                id="work-photo-file"
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 className="form-input"
                 disabled={completing}
-                onChange={(e) =>
-                  setCompleteForm((p) => ({
-                    ...p,
-                    photo_file: e.target.files?.[0] || null,
-                  }))
-                }
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = async () => {
+                    try {
+                      const uploaded = await workTrackingApi.uploadPhoto(
+                        getId(completingJob),
+                        reader.result
+                      );
+                      setCompleteForm((p) => ({ ...p, photo_url: uploaded.photo_url }));
+                    } catch (err) {
+                      setCompleteError(err?.message || 'Photo upload failed.');
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }}
               />
+              {completeForm.photo_url && (
+                <span className="form-helper">Uploaded: {completeForm.photo_url}</span>
+              )}
             </div>
             <InputField
               label="Work Notes (Optional)"
@@ -667,7 +686,11 @@ export default function WorkTracking() {
                 <div className="detail-item detail-item-full">
                   <span className="detail-label">Completed Field Photo</span>
                   <a
-                    href={confirmingJob.photo_url}
+                    href={
+                      confirmingJob.photo_url.startsWith('/')
+                        ? `${API_BASE_URL.replace(/\/api\/v1\/?$/, '')}${confirmingJob.photo_url}`
+                        : confirmingJob.photo_url
+                    }
                     target="_blank"
                     rel="noreferrer"
                     style={{ color: 'var(--color-primary)', textDecoration: 'underline' }}

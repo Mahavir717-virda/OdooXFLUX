@@ -14,17 +14,40 @@ import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import BookingFormModal from '../components/BookingFormModal';
-import { EQUIPMENT_TYPES } from '../config/bookingOptions';
+import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import { useAuth } from '../context/AuthContext';
+import { ROLES } from '../config/roles';
 import { bookingsApi, farmersApi, villagesApi } from '../services/api';
 
-const STATUS_OPTIONS = ['Pending', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'];
+const STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'confirmed', label: 'Confirmed' },
+  { value: 'assigned', label: 'Assigned' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
 
 function getId(item) {
   return item?.id ?? item?._id;
 }
 
+function formatDateOnly(value) {
+  if (!value) return '—';
+  const str = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return str.slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export default function Bookings() {
+  const { role } = useAuth();
+  const canManageBookings = role === ROLES.ADMIN || role === ROLES.MANAGER;
   const [bookings, setBookings] = useState([]);
   const [farmers, setFarmers] = useState([]);
   const [villages, setVillages] = useState([]);
@@ -51,13 +74,26 @@ export default function Bookings() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkFarmerIds, setBulkFarmerIds] = useState([]);
+  const [bulkForm, setBulkForm] = useState({
+    village_id: '',
+    equipment_type: 'seed_drill',
+    crop: 'soybean',
+    requested_date: '',
+    area_acres: '',
+    notes: '',
+  });
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const [bookingList, farmerList, villageList] = await Promise.all([
         bookingsApi.list(),
-        farmersApi.list().catch(() => []),
+        canManageBookings ? farmersApi.list().catch(() => []) : Promise.resolve([]),
         villagesApi.list().catch(() => []),
       ]);
       setBookings(bookingList);
@@ -69,13 +105,13 @@ export default function Bookings() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManageBookings]);
 
   useEffect(() => {
     let active = true;
     Promise.all([
       bookingsApi.list(),
-      farmersApi.list().catch(() => []),
+      canManageBookings ? farmersApi.list().catch(() => []) : Promise.resolve([]),
       villagesApi.list().catch(() => []),
     ])
       .then(([bookingList, farmerList, villageList]) => {
@@ -95,7 +131,7 @@ export default function Bookings() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [canManageBookings]);
 
   const filteredBookings = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -103,7 +139,7 @@ export default function Bookings() {
       const vId = String(b.village_id ?? b.village?.id ?? '');
       const eqType = String(b.equipment_type || b.equipmentType || '').toLowerCase();
       const status = String(b.status || '').toLowerCase();
-      const reqDate = b.requested_date ? String(b.requested_date).slice(0, 10) : '';
+      const reqDate = b.requested_date ? formatDateOnly(b.requested_date) : '';
 
       if (villageFilter && vId !== villageFilter) return false;
       if (equipmentFilter && eqType !== equipmentFilter.toLowerCase()) return false;
@@ -133,8 +169,12 @@ export default function Bookings() {
         await bookingsApi.update(getId(editingBooking), payload);
         setSuccess('Booking updated successfully.');
       } else {
-        await bookingsApi.create(payload);
-        setSuccess('Booking created successfully.');
+        const created = await bookingsApi.create(payload);
+        setSuccess(
+          created?.confirmation_message_hi
+            ? `Booking created. ${created.confirmation_message_hi}`
+            : 'Booking created successfully.'
+        );
       }
       setFormOpen(false);
       setEditingBooking(null);
@@ -163,6 +203,31 @@ export default function Bookings() {
       setError(err?.message || 'Failed to cancel booking.');
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleBulkSubmit = async (e) => {
+    e.preventDefault();
+    if (!bulkFarmerIds.length || !bulkForm.requested_date) {
+      setBulkError('Select at least one farmer and a requested date.');
+      return;
+    }
+    setBulkSaving(true);
+    setBulkError('');
+    try {
+      const created = await bookingsApi.createBulk({
+        farmer_ids: bulkFarmerIds,
+        ...bulkForm,
+        request_source: 'walk_in',
+      });
+      setSuccess(`${created.length} group bookings created with Hindi confirmations.`);
+      setBulkOpen(false);
+      setBulkFarmerIds([]);
+      await loadData();
+    } catch (err) {
+      setBulkError(err?.message || 'Failed to create bulk bookings.');
+    } finally {
+      setBulkSaving(false);
     }
   };
 
@@ -199,7 +264,7 @@ export default function Bookings() {
     {
       key: 'equipment_type',
       label: 'Equipment',
-      render: (row) => row.equipment_type || row.equipmentType || '—',
+      render: (row) => formatLabel(row.equipment_type || row.equipmentType),
     },
     {
       key: 'crop',
@@ -216,12 +281,12 @@ export default function Bookings() {
       key: 'requested_date',
       label: 'Requested Date',
       render: (row) =>
-        row.requested_date ? String(row.requested_date).slice(0, 10) : '—',
+        row.requested_date ? formatDateOnly(row.requested_date) : '—',
     },
     {
       key: 'request_source',
       label: 'Source',
-      render: (row) => row.request_source || row.source || '—',
+      render: (row) => formatLabel(row.request_source || row.source),
     },
     {
       key: 'status',
@@ -290,6 +355,18 @@ export default function Bookings() {
             <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
               Refresh
             </Button>
+            {canManageBookings && (
+              <Button
+                variant="secondary"
+                icon={Plus}
+                onClick={() => {
+                  setBulkError('');
+                  setBulkOpen(true);
+                }}
+              >
+                Bulk Group Booking
+              </Button>
+            )}
             <Button
               variant="primary"
               icon={Plus}
@@ -488,6 +565,12 @@ export default function Bookings() {
                 </span>
               </div>
             )}
+            {viewingBooking.confirmation_message_hi && (
+              <div className="detail-item detail-item-full">
+                <span className="detail-label">Hindi Confirmation</span>
+                <span className="detail-value">{viewingBooking.confirmation_message_hi}</span>
+              </div>
+            )}
             <div className="detail-item detail-item-full">
               <span className="detail-label">Notes</span>
               <span className="detail-value">{viewingBooking.notes || '—'}</span>
@@ -529,6 +612,107 @@ export default function Bookings() {
           placeholder="Optional note for cancelling this booking"
           disabled={cancelling}
         />
+      </Modal>
+
+      <Modal
+        isOpen={bulkOpen}
+        title="Bulk Group Booking"
+        subtitle="Create identical bookings for multiple farmers at once (e.g. sarpanch / village group)."
+        onClose={() => !bulkSaving && setBulkOpen(false)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setBulkOpen(false)} disabled={bulkSaving}>
+              Cancel
+            </Button>
+            <Button type="submit" form="bulk-booking-form" variant="primary" disabled={bulkSaving}>
+              {bulkSaving ? 'Creating...' : `Create ${bulkFarmerIds.length || ''} Bookings`}
+            </Button>
+          </>
+        }
+      >
+        <form id="bulk-booking-form" onSubmit={handleBulkSubmit} noValidate>
+          {bulkError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={bulkError} onClose={() => setBulkError('')} />
+            </div>
+          )}
+          <div className="form-grid">
+            <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+              <span className="form-label">Select Farmers *</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, maxHeight: 120, overflowY: 'auto', padding: 8, border: '1px solid var(--color-border)', borderRadius: 8 }}>
+                {farmers.map((f) => {
+                  const fid = String(getId(f));
+                  const checked = bulkFarmerIds.includes(fid);
+                  return (
+                    <label key={fid} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setBulkFarmerIds((prev) =>
+                            checked ? prev.filter((id) => id !== fid) : [...prev, fid]
+                          )
+                        }
+                      />
+                      <span>{f.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <InputField
+              label="Village"
+              name="bulkVillage"
+              as="select"
+              placeholder="Select village"
+              options={villageOptions}
+              value={bulkForm.village_id}
+              onChange={(e) => setBulkForm((p) => ({ ...p, village_id: e.target.value }))}
+            />
+            <InputField
+              label="Equipment Type"
+              name="bulkEquip"
+              as="select"
+              options={EQUIPMENT_TYPES}
+              value={bulkForm.equipment_type}
+              onChange={(e) => setBulkForm((p) => ({ ...p, equipment_type: e.target.value }))}
+            />
+            <InputField
+              label="Crop"
+              name="bulkCrop"
+              as="select"
+              options={[
+                { value: 'soybean', label: 'Soybean' },
+                { value: 'wheat', label: 'Wheat' },
+              ]}
+              value={bulkForm.crop}
+              onChange={(e) => setBulkForm((p) => ({ ...p, crop: e.target.value }))}
+            />
+            <InputField
+              label="Requested Date"
+              name="bulkDate"
+              type="date"
+              value={bulkForm.requested_date}
+              onChange={(e) => setBulkForm((p) => ({ ...p, requested_date: e.target.value }))}
+              required
+            />
+            <InputField
+              label="Default Area (Acres)"
+              name="bulkArea"
+              type="number"
+              min="0.1"
+              step="0.1"
+              value={bulkForm.area_acres}
+              onChange={(e) => setBulkForm((p) => ({ ...p, area_acres: e.target.value }))}
+            />
+            <InputField
+              label="Notes (Optional)"
+              name="bulkNotes"
+              value={bulkForm.notes}
+              onChange={(e) => setBulkForm((p) => ({ ...p, notes: e.target.value }))}
+            />
+          </div>
+        </form>
       </Modal>
     </div>
   );

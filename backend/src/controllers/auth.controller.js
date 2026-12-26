@@ -1,9 +1,43 @@
-import { registerUser, loginUser } from '../services/auth.service.js';
+import jwt from 'jsonwebtoken';
+import { registerUser, loginUser, getUserById } from '../services/auth.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 
 const ALLOWED_ROLES = ['admin', 'manager', 'operator', 'farmer'];
 
+function resolveAuthenticatedCaller(req) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const token = authHeader.split(' ')[1];
+  try {
+    return jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return null;
+  }
+}
+
 export async function register(req, res, next) {
+  try {
+    const { name, email, phone, password } = req.body;
+
+    if (!name || !password) {
+      return sendError(res, 'name and password are required.', 400);
+    }
+
+    if (!email && !phone) {
+      return sendError(res, 'Either email or phone is required.', 400);
+    }
+
+    // Public registration always creates a farmer account
+    const user = await registerUser({ name, email, phone, password, role: 'farmer' });
+    return sendSuccess(res, 'User registered successfully', user, 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createUserByAdmin(req, res, next) {
   try {
     const { name, email, phone, password, role } = req.body;
 
@@ -19,8 +53,33 @@ export async function register(req, res, next) {
       return sendError(res, 'Invalid role. Must be admin, manager, operator, or farmer.', 400);
     }
 
+    // Public self-registration is strictly limited to farmer accounts.
+    // Creating privileged roles requires an authenticated authorized caller.
+    if (role !== 'farmer') {
+      const caller = resolveAuthenticatedCaller(req);
+      if (!caller) {
+        return sendError(
+          res,
+          'Authentication required to register non-farmer accounts.',
+          401
+        );
+      }
+      const callerRecord = await getUserById(caller.id || caller.userId);
+      const callerRole = callerRecord?.role;
+      const canCreate =
+        callerRole === 'admin' ||
+        (callerRole === 'manager' && role === 'operator');
+      if (!canCreate) {
+        return sendError(
+          res,
+          'Access denied. Insufficient permissions to register this role.',
+          403
+        );
+      }
+    }
+
     const user = await registerUser({ name, email, phone, password, role });
-    return sendSuccess(res, 'User registered successfully', user, 201);
+    return sendSuccess(res, 'User created successfully', user, 201);
   } catch (err) {
     next(err);
   }
@@ -39,4 +98,21 @@ export async function login(req, res, next) {
   } catch (err) {
     next(err);
   }
+}
+
+export async function me(req, res, next) {
+  try {
+    const userId = req.user?.id || req.user?.userId;
+    const user = await getUserById(userId);
+    if (!user) {
+      return sendError(res, 'User not found.', 404);
+    }
+    return sendSuccess(res, 'User profile fetched successfully', { user });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function logout(req, res) {
+  return sendSuccess(res, 'Logged out successfully', {});
 }

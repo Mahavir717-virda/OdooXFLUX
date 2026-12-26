@@ -11,7 +11,7 @@ const ALLOWED_STATUSES = ['available', 'booked', 'in_use', 'maintenance', 'retir
 
 export async function create(req, res, next) {
   try {
-    const { name, equipment_type, rental_rate, rental_unit, meter_reading, status } = req.body;
+    const { name, equipment_type, rental_rate, rental_unit, meter_reading, status, code, model } = req.body;
 
     if (!name || !equipment_type || rental_rate === undefined || !rental_unit) {
       return sendError(
@@ -28,6 +28,8 @@ export async function create(req, res, next) {
       rental_unit,
       meter_reading,
       status,
+      code,
+      model,
     });
     return sendSuccess(res, 'Equipment added successfully', item, 201);
   } catch (err) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Landmark, Plus, RefreshCw } from 'lucide-react';
+import { Landmark, Pencil, Plus, RefreshCw } from 'lucide-react';
 import DataTable from './DataTable';
 import Button from './Button';
 import InputField from './InputField';
@@ -18,12 +18,20 @@ function money(val) {
   return Number.isNaN(num) ? '—' : `₹${num.toFixed(2)}`;
 }
 
+const SUBSIDY_STATUS_OPTIONS = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'submitted', label: 'Submitted' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'disbursed', label: 'Disbursed' },
+];
+
 const EMPTY_FORM = {
   equipment_id: '',
   purchase_amount: '',
-  subsidy_percentage: '',
+  subsidy_percentage: '40',
   claimed_amount: '',
-  claim_status: 'Pending',
+  claim_status: 'submitted',
   claim_date: '',
   notes: '',
 };
@@ -36,6 +44,7 @@ export default function SubsidyPanel() {
   const [success, setSuccess] = useState('');
 
   const [formOpen, setFormOpen] = useState(false);
+  const [editingClaim, setEditingClaim] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -111,20 +120,32 @@ export default function SubsidyPanel() {
     setFormError('');
     setSuccess('');
     try {
-      await subsidiesApi.create({
-        equipment_id: form.equipment_id,
-        purchase_amount: Number(form.purchase_amount),
-        subsidy_percentage: Number(form.subsidy_percentage),
-        claimed_amount:
-          form.claimed_amount !== ''
-            ? Number(form.claimed_amount)
-            : Number(calcClaimPreview(form.purchase_amount, form.subsidy_percentage)),
-        claim_status: form.claim_status,
-        claim_date: form.claim_date,
-        notes: form.notes.trim() || undefined,
-      });
-      setSuccess('Subsidy claim saved.');
+      if (editingClaim) {
+        await subsidiesApi.update(getId(editingClaim), {
+          status: form.claim_status,
+          claimed_amount:
+            form.claimed_amount !== '' ? Number(form.claimed_amount) : undefined,
+          claim_date: form.claim_date || undefined,
+        });
+        setSuccess('Subsidy claim updated.');
+      } else {
+        await subsidiesApi.create({
+          equipment_id: form.equipment_id,
+          purchase_amount: Number(form.purchase_amount),
+          subsidy_percentage: Number(form.subsidy_percentage),
+          claimed_amount:
+            form.claimed_amount !== ''
+              ? Number(form.claimed_amount)
+              : Number(calcClaimPreview(form.purchase_amount, form.subsidy_percentage)),
+          status: form.claim_status,
+          claim_status: form.claim_status,
+          claim_date: form.claim_date,
+          notes: form.notes.trim() || undefined,
+        });
+        setSuccess('Subsidy claim saved.');
+      }
       setFormOpen(false);
+      setEditingClaim(null);
       await loadData();
     } catch (err) {
       setFormError(err?.message || 'Failed to save subsidy claim.');
@@ -164,7 +185,35 @@ export default function SubsidyPanel() {
     {
       key: 'claim_status',
       label: 'Claim Status',
-      render: (row) => <StatusBadge status={row.claim_status || 'Pending'} />,
+      render: (row) => <StatusBadge status={row.claim_status || row.status || 'submitted'} />,
+    },
+    {
+      key: 'actions',
+      label: 'Action',
+      render: (row) => (
+        <Button
+          variant="outline"
+          size="sm"
+          icon={Pencil}
+          onClick={() => {
+            setEditingClaim(row);
+            setForm({
+              equipment_id: String(row.equipment_id ?? ''),
+              purchase_amount: String(row.purchase_amount ?? ''),
+              subsidy_percentage: String(row.subsidy_percentage ?? 40),
+              claimed_amount: String(row.claimed_amount ?? ''),
+              claim_status: String(row.status || row.claim_status || 'submitted').toLowerCase(),
+              claim_date: row.claim_date ? String(row.claim_date).slice(0, 10) : '',
+              notes: '',
+            });
+            setFieldErrors({});
+            setFormError('');
+            setFormOpen(true);
+          }}
+        >
+          Update
+        </Button>
+      ),
     },
   ];
 
@@ -191,6 +240,7 @@ export default function SubsidyPanel() {
             size="sm"
             icon={Plus}
             onClick={() => {
+              setEditingClaim(null);
               setForm({
                 ...EMPTY_FORM,
                 claim_date: new Date().toISOString().slice(0, 10),
@@ -227,7 +277,7 @@ export default function SubsidyPanel() {
 
       <Modal
         isOpen={formOpen}
-        title="Add Subsidy Claim"
+        title={editingClaim ? 'Update Subsidy Claim' : 'Add Subsidy Claim'}
         subtitle="Subsidy percentage is configurable per claim (for example, 40%)."
         onClose={() => !submitting && setFormOpen(false)}
         footer={
@@ -236,7 +286,7 @@ export default function SubsidyPanel() {
               Cancel
             </Button>
             <Button type="submit" form="subsidy-form" variant="primary" disabled={submitting}>
-              {submitting ? 'Saving...' : 'Save Claim'}
+              {submitting ? 'Saving...' : editingClaim ? 'Update Claim' : 'Save Claim'}
             </Button>
           </>
         }
@@ -317,7 +367,7 @@ export default function SubsidyPanel() {
               label="Claim Status"
               name="claim_status"
               as="select"
-              options={['Pending', 'Submitted', 'Approved', 'Disbursed', 'Rejected']}
+              options={SUBSIDY_STATUS_OPTIONS}
               value={form.claim_status}
               onChange={(e) => setForm((p) => ({ ...p, claim_status: e.target.value }))}
               disabled={submitting}

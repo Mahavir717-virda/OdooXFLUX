@@ -19,6 +19,82 @@ async function operatorAssignment(client, bookingId, userId, lock = false) {
   return r.rows[0] || null;
 }
 
+export async function listWorkLogs(user) {
+  const baseSql = `
+    SELECT b.id AS booking_id,
+           b.farmer_id,
+           b.village_id,
+           b.equipment_type,
+           b.crop,
+           b.area_acres AS planned_area_acres,
+           b.requested_date,
+           b.status AS booking_status,
+           ba.id AS assignment_id,
+           ba.start_time,
+           ba.end_time,
+           ba.status AS assignment_status,
+           e.name AS equipment_name,
+           e.meter_reading AS equipment_meter_reading,
+           fu.name AS farmer_name,
+           v.name AS village_name,
+           ou.name AS operator_name,
+           w.id AS work_log_id,
+           w.start_meter,
+           w.end_meter,
+           w.actual_hours,
+           w.actual_area_acres,
+           w.photo_url,
+           COALESCE(w.farmer_confirmed, FALSE) AS farmer_confirmed,
+           w.completed_at,
+           CASE
+             WHEN w.completed_at IS NOT NULL THEN 'completed'
+             WHEN w.id IS NOT NULL THEN 'in_progress'
+             ELSE COALESCE(ba.status, b.status)
+           END AS status
+    FROM bookings b
+    LEFT JOIN booking_assignments ba
+      ON ba.booking_id = b.id AND ba.status <> 'cancelled'
+    LEFT JOIN work_logs w ON w.booking_id = b.id
+    LEFT JOIN equipment e ON e.id = ba.equipment_id
+    LEFT JOIN operators o ON o.id = ba.operator_id
+    LEFT JOIN users ou ON ou.id = o.user_id
+    JOIN farmers f ON f.id = b.farmer_id
+    JOIN users fu ON fu.id = f.user_id
+    LEFT JOIN villages v ON v.id = b.village_id
+  `;
+
+  if (user.role === 'operator') {
+    const r = await pool.query(
+      `${baseSql}
+       WHERE o.user_id = $1
+       ORDER BY ba.start_time DESC NULLS LAST, b.id DESC`,
+      [user.id]
+    );
+    return r.rows;
+  }
+
+  if (user.role === 'farmer') {
+    const r = await pool.query(
+      `${baseSql}
+       WHERE f.user_id = $1
+       ORDER BY b.requested_date DESC, b.id DESC`,
+      [user.id]
+    );
+    return r.rows;
+  }
+
+  if (user.role === 'admin' || user.role === 'manager') {
+    const r = await pool.query(
+      `${baseSql}
+       WHERE ba.id IS NOT NULL OR w.id IS NOT NULL
+       ORDER BY ba.start_time DESC NULLS LAST, b.id DESC`
+    );
+    return r.rows;
+  }
+
+  throw err('Access denied. Insufficient permissions.', 403);
+}
+
 export async function assignedBookings(userId) {
   const r = await pool.query(
     `SELECT b.*,
@@ -154,8 +230,66 @@ export async function completeWork(bookingId, userId) {
       'UPDATE equipment SET meter_reading=GREATEST(meter_reading,$1),status=CASE WHEN status=\'maintenance\' THEN status ELSE \'available\' END WHERE id=$2',
       [w.rows[0].end_meter, a.equipment_id]
     );
+
+    // Automatically create a straw reaper follow-up booking after combine harvester completion.
+    let followUpBooking = null;
+    const bkRow = (
+      await c.query('SELECT * FROM bookings WHERE id = $1', [bookingId])
+    ).rows[0];
+    if (bkRow && bkRow.equipment_type === 'combine_harvester') {
+      const existingFollowUp = await c.query(
+        'SELECT id FROM bookings WHERE parent_booking_id = $1 LIMIT 1',
+        [bookingId]
+      );
+      if (!existingFollowUp.rows[0]) {
+        const nextDate = new Date(bkRow.requested_date);
+        nextDate.setDate(nextDate.getDate() + 1);
+        const followDate = nextDate.toISOString().slice(0, 10);
+        const fuMeta = (
+          await c.query(
+            `SELECT u.name AS farmer_name, v.name AS village_name
+             FROM farmers f
+             JOIN users u ON u.id = f.user_id
+             LEFT JOIN villages v ON v.id = $2
+             WHERE f.id = $1`,
+            [bkRow.farmer_id, bkRow.village_id || null]
+          )
+        ).rows[0];
+        const ins = (
+          await c.query(
+            `INSERT INTO bookings (
+               farmer_id, village_id, area_acres, equipment_type, crop,
+               requested_date, request_source, status, notes, parent_booking_id
+             )
+             VALUES ($1,$2,$3,'straw_reaper',$4,$5,$6,'pending',$7,$8)
+             RETURNING *`,
+            [
+              bkRow.farmer_id,
+              bkRow.village_id || null,
+              w.rows[0].actual_area_acres ?? bkRow.area_acres ?? null,
+              bkRow.crop || null,
+              followDate,
+              bkRow.request_source || 'phone',
+              `Auto follow-up after combine harvester booking #${bookingId}`,
+              bookingId,
+            ]
+          )
+        ).rows[0];
+        const msg = `नमस्ते ${fuMeta?.farmer_name || 'किसान भाई'}, आपकी स्ट्रॉ रीपर बुकिंग (#${ins.id}) तारीख ${followDate} के लिए स्वतः दर्ज हो गई है। गांव: ${fuMeta?.village_name || '-'}।`;
+        followUpBooking = (
+          await c.query(
+            'UPDATE bookings SET confirmation_message_hi = $1 WHERE id = $2 RETURNING *',
+            [msg, ins.id]
+          )
+        ).rows[0];
+      }
+    }
+
     await c.query('COMMIT');
-    return getWorkLog(bookingId);
+    const finalLog = await getWorkLog(bookingId);
+    return followUpBooking
+      ? { ...finalLog, follow_up_booking: followUpBooking }
+      : finalLog;
   } catch (e) {
     await c.query('ROLLBACK');
     throw e;
@@ -175,6 +309,32 @@ export async function confirmWork(bookingId) {
 export async function farmerOwnsBooking(bookingId, userId) {
   const r = await pool.query(
     'SELECT 1 FROM bookings b JOIN farmers f ON f.id=b.farmer_id WHERE b.id=$1 AND f.user_id=$2',
+    [bookingId, userId]
+  );
+  return Boolean(r.rows[0]);
+}
+
+export async function operatorAssignedToBooking(bookingId, userId) {
+  const r = await pool.query(
+    `SELECT 1
+     FROM booking_assignments ba
+     JOIN operators o ON o.id = ba.operator_id
+     WHERE ba.booking_id = $1
+       AND o.user_id = $2
+       AND ba.status <> 'cancelled'`,
+    [bookingId, userId]
+  );
+  return Boolean(r.rows[0]);
+}
+
+export async function operatorHasActiveAssignment(bookingId, userId) {
+  const r = await pool.query(
+    `SELECT 1
+     FROM booking_assignments ba
+     JOIN operators o ON o.id = ba.operator_id
+     WHERE ba.booking_id = $1
+       AND o.user_id = $2
+       AND ba.status IN ('assigned', 'en_route', 'in_progress')`,
     [bookingId, userId]
   );
   return Boolean(r.rows[0]);

@@ -15,23 +15,34 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import SparePartsPanel from '../components/SparePartsPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
-import { equipmentApi, maintenanceApi } from '../services/api';
+import { formatLabel } from '../config/bookingOptions';
+import { equipmentApi, maintenanceApi, sparePartsApi } from '../services/api';
 
 function getId(item) {
   return item?.id ?? item?._id;
 }
 
-const SERVICE_TYPES = ['Preventive', 'Repair', 'Inspection', 'Oil Change'];
-const STATUS_OPTIONS = ['Pending', 'In Progress', 'Completed'];
+const SERVICE_TYPES = [
+  { value: 'regular_service', label: 'Regular Service' },
+  { value: 'repair', label: 'Repair' },
+  { value: 'inspection', label: 'Inspection' },
+  { value: 'breakdown', label: 'Breakdown' },
+];
+
+const STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'completed', label: 'Completed' },
+];
 
 const EMPTY_FORM = {
   equipment_id: '',
-  service_type: 'Preventive',
+  service_type: 'regular_service',
   engine_hour_reading: '',
   next_service_threshold: '',
   cost: '',
   service_date: '',
-  status: 'Pending',
+  status: 'pending',
   description: '',
 };
 
@@ -62,17 +73,26 @@ export default function Maintenance() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
 
+  // Use spare part modal
+  const [partModalRow, setPartModalRow] = useState(null);
+  const [partsList, setPartsList] = useState([]);
+  const [partForm, setPartForm] = useState({ spare_part_id: '', quantity_used: '1' });
+  const [partError, setPartError] = useState('');
+  const [usingPart, setUsingPart] = useState(false);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [recList, eqList, alertData] = await Promise.all([
+      const [recList, eqList, alertData, spareList] = await Promise.all([
         maintenanceApi.list(),
         equipmentApi.list().catch(() => []),
         maintenanceApi.getAlerts().catch(() => ({})),
+        sparePartsApi.list().catch(() => []),
       ]);
       setRecords(recList);
       setEquipmentList(eqList);
+      setPartsList(spareList);
       setAlerts({
         under_maintenance: alertData?.under_maintenance || [],
         upcoming_services: alertData?.upcoming_services || [],
@@ -93,11 +113,13 @@ export default function Maintenance() {
       maintenanceApi.list(),
       equipmentApi.list().catch(() => []),
       maintenanceApi.getAlerts().catch(() => ({})),
+      sparePartsApi.list().catch(() => []),
     ])
-      .then(([recList, eqList, alertData]) => {
+      .then(([recList, eqList, alertData, spareList]) => {
         if (!active) return;
         setRecords(recList);
         setEquipmentList(eqList);
+        setPartsList(spareList);
         setAlerts({
           under_maintenance: alertData?.under_maintenance || [],
           upcoming_services: alertData?.upcoming_services || [],
@@ -122,7 +144,7 @@ export default function Maintenance() {
     setModalMode(mode);
     setForm({
       ...EMPTY_FORM,
-      service_type: mode === 'breakdown' ? 'Breakdown' : 'Preventive',
+      service_type: mode === 'breakdown' ? 'breakdown' : 'regular_service',
       service_date: new Date().toISOString().slice(0, 10),
     });
     setFieldErrors({});
@@ -133,6 +155,7 @@ export default function Maintenance() {
     e.preventDefault();
     const errors = {};
     if (!form.equipment_id) errors.equipment_id = 'Select equipment.';
+    if (!form.service_date) errors.service_date = 'Select maintenance date.';
     if (form.engine_hour_reading !== '' && Number(form.engine_hour_reading) < 0) {
       errors.engine_hour_reading = 'Cannot be negative.';
     }
@@ -148,7 +171,8 @@ export default function Maintenance() {
 
     const payload = {
       equipment_id: form.equipment_id,
-      service_type: modalMode === 'breakdown' ? 'Breakdown' : form.service_type,
+      maintenance_type: modalMode === 'breakdown' ? 'breakdown' : form.service_type,
+      service_type: modalMode === 'breakdown' ? 'breakdown' : form.service_type,
       engine_hour_reading:
         form.engine_hour_reading === '' ? undefined : Number(form.engine_hour_reading),
       next_service_threshold:
@@ -156,7 +180,8 @@ export default function Maintenance() {
           ? undefined
           : Number(form.next_service_threshold),
       cost: form.cost === '' ? undefined : Number(form.cost),
-      service_date: form.service_date || undefined,
+      maintenance_date: form.service_date,
+      service_date: form.service_date,
       status: form.status,
       description: form.description.trim() || undefined,
     };
@@ -195,13 +220,38 @@ export default function Maintenance() {
     }
   };
 
+  const handleUsePartSubmit = async (e) => {
+    e.preventDefault();
+    if (!partForm.spare_part_id || Number(partForm.quantity_used) <= 0) {
+      setPartError('Select a spare part and enter a positive quantity.');
+      return;
+    }
+    setUsingPart(true);
+    setPartError('');
+    setSuccess('');
+    try {
+      await maintenanceApi.usePart(getId(partModalRow), partForm);
+      setSuccess('Spare part usage recorded and stock updated.');
+      setPartModalRow(null);
+      await loadData();
+    } catch (err) {
+      setPartError(err?.message || 'Failed to record spare part usage.');
+    } finally {
+      setUsingPart(false);
+    }
+  };
+
   const columns = [
     {
       key: 'equipment',
       label: 'Equipment',
       render: (row) => row.equipment_name || row.equipment?.name || '—',
     },
-    { key: 'service_type', label: 'Service Type' },
+    {
+      key: 'service_type',
+      label: 'Service Type',
+      render: (row) => formatLabel(row.service_type || row.maintenance_type),
+    },
     {
       key: 'engine_hour_reading',
       label: 'Engine Hours',
@@ -228,11 +278,31 @@ export default function Maintenance() {
     },
     {
       key: 'actions',
-      label: 'History',
+      label: 'Actions',
       render: (row) => (
-        <Button variant="outline" size="sm" icon={History} onClick={() => openHistory(row)}>
-          History
-        </Button>
+        <div className="row-actions">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              setPartModalRow(row);
+              setPartForm({ spare_part_id: '', quantity_used: '1' });
+              setPartError('');
+              if (partsList.length === 0) {
+                try {
+                  setPartsList(await sparePartsApi.list());
+                } catch {
+                  // Ignore; user can refresh
+                }
+              }
+            }}
+          >
+            Use Part
+          </Button>
+          <Button variant="outline" size="sm" icon={History} onClick={() => openHistory(row)}>
+            History
+          </Button>
+        </div>
       ),
     },
   ];
@@ -437,6 +507,16 @@ export default function Maintenance() {
               />
             )}
             <InputField
+              label="Maintenance Date"
+              name="service_date"
+              type="date"
+              value={form.service_date}
+              onChange={(e) => setForm((p) => ({ ...p, service_date: e.target.value }))}
+              error={fieldErrors.service_date}
+              required
+              disabled={submitting}
+            />
+            <InputField
               label="Engine-Hour Reading"
               name="engine_hour_reading"
               type="number"
@@ -515,6 +595,59 @@ export default function Maintenance() {
           emptyTitle="No service history"
           emptyDescription="Past servicing records for this machine will appear here."
         />
+      </Modal>
+
+      {/* Use Spare Part Modal */}
+      <Modal
+        isOpen={Boolean(partModalRow)}
+        title="Record Spare Part Used"
+        subtitle={partModalRow ? `${partModalRow.equipment_name || 'Equipment'} — #${getId(partModalRow)}` : undefined}
+        onClose={() => !usingPart && setPartModalRow(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setPartModalRow(null)} disabled={usingPart}>
+              Cancel
+            </Button>
+            <Button type="submit" form="use-part-form" variant="primary" disabled={usingPart}>
+              {usingPart ? 'Recording...' : 'Record Part Usage'}
+            </Button>
+          </>
+        }
+      >
+        <form id="use-part-form" onSubmit={handleUsePartSubmit} noValidate>
+          {partError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={partError} onClose={() => setPartError('')} />
+            </div>
+          )}
+          <div className="form-grid">
+            <InputField
+              label="Spare Part"
+              name="spare_part_id"
+              as="select"
+              placeholder="Select spare part"
+              options={partsList.map((p) => ({
+                value: String(getId(p)),
+                label: `${p.name} (Stock: ${p.quantity} ${p.unit || 'pcs'})`,
+              }))}
+              value={partForm.spare_part_id}
+              onChange={(e) => setPartForm((p) => ({ ...p, spare_part_id: e.target.value }))}
+              required
+              disabled={usingPart}
+            />
+            <InputField
+              label="Quantity Used"
+              name="quantity_used"
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={partForm.quantity_used}
+              onChange={(e) => setPartForm((p) => ({ ...p, quantity_used: e.target.value }))}
+              required
+              disabled={usingPart}
+            />
+          </div>
+        </form>
       </Modal>
     </div>
   );

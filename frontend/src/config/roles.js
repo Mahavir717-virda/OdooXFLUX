@@ -24,8 +24,8 @@ export const ROUTE_ROLES = {
   '/tool-rentals': [ROLES.ADMIN, ROLES.MANAGER],
   '/maintenance': [ROLES.ADMIN, ROLES.MANAGER],
   '/fuel-records': [ROLES.ADMIN, ROLES.MANAGER],
-  '/invoices': [ROLES.ADMIN, ROLES.MANAGER, ROLES.FARMER],
-  '/payments': [ROLES.ADMIN, ROLES.MANAGER, ROLES.FARMER],
+  '/invoices': [ROLES.ADMIN, ROLES.MANAGER],
+  '/payments': [ROLES.ADMIN, ROLES.MANAGER],
   '/reports': [ROLES.ADMIN, ROLES.MANAGER],
   '/settings': [ROLES.ADMIN],
 };

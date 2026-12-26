@@ -15,6 +15,8 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import RainfallPanel from '../components/RainfallPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import { useAuth } from '../context/AuthContext';
+import { ROLES } from '../config/roles';
 import {
   bookingsApi,
   operatorsApi,
@@ -27,6 +29,9 @@ function getId(item) {
 }
 
 export default function Scheduling() {
+  const { role } = useAuth();
+  const canApprovePriority = role === ROLES.ADMIN || role === ROLES.MANAGER;
+
   const [selectedDate, setSelectedDate] = useState('');
   const [schedule, setSchedule] = useState([]);
   const [availability, setAvailability] = useState([]);
@@ -46,11 +51,19 @@ export default function Scheduling() {
     operator_id: '',
     start_time: '',
     end_time: '',
+    travel_from_village_id: '',
     travel_time_minutes: '',
   });
   const [assignErrors, setAssignErrors] = useState({});
   const [assignError, setAssignError] = useState('');
   const [assignSubmitting, setAssignSubmitting] = useState(false);
+
+  // Priority approval modal state
+  const [priorityBooking, setPriorityBooking] = useState(null);
+  const [priorityApproved, setPriorityApproved] = useState(false);
+  const [priorityReason, setPriorityReason] = useState('');
+  const [priorityError, setPriorityError] = useState('');
+  const [prioritySaving, setPrioritySaving] = useState(false);
 
   const loadAll = useCallback(async (dateValue) => {
     setLoading(true);
@@ -62,7 +75,7 @@ export default function Scheduling() {
           schedulingApi.getSchedule(dateParams),
           schedulingApi.getAvailability(dateParams),
           schedulingApi.getConflicts(dateParams).catch(() => []),
-          bookingsApi.list({ status: 'Pending', ...dateParams }).catch(() => []),
+          bookingsApi.listPending().catch(() => []),
           operatorsApi.list().catch(() => []),
           villagesApi.list().catch(() => []),
         ]);
@@ -86,7 +99,7 @@ export default function Scheduling() {
       schedulingApi.getSchedule(dateParams),
       schedulingApi.getAvailability(dateParams),
       schedulingApi.getConflicts(dateParams).catch(() => []),
-      bookingsApi.list({ status: 'Pending', ...dateParams }).catch(() => []),
+      bookingsApi.listPending().catch(() => []),
       operatorsApi.list().catch(() => []),
       villagesApi.list().catch(() => []),
     ])
@@ -122,6 +135,7 @@ export default function Scheduling() {
       end_time: booking.requested_date
         ? `${String(booking.requested_date).slice(0, 10)}T12:00`
         : '',
+      travel_from_village_id: '',
       travel_time_minutes: '',
     });
     setAssignErrors({});
@@ -159,6 +173,7 @@ export default function Scheduling() {
         operator_id: assignForm.operator_id,
         start_time: assignForm.start_time,
         end_time: assignForm.end_time,
+        travel_from_village_id: assignForm.travel_from_village_id || undefined,
         travel_time_minutes:
           assignForm.travel_time_minutes === ''
             ? undefined
@@ -177,6 +192,38 @@ export default function Scheduling() {
       await loadAll(selectedDate);
     } finally {
       setAssignSubmitting(false);
+    }
+  };
+
+  const openPriorityModal = (booking) => {
+    setPriorityBooking(booking);
+    setPriorityApproved(Boolean(booking.priority_approved));
+    setPriorityReason(booking.priority_reason || '');
+    setPriorityError('');
+  };
+
+  const handlePrioritySubmit = async (e) => {
+    e.preventDefault();
+    if (!priorityBooking) return;
+    if (priorityApproved && !priorityReason.trim()) {
+      setPriorityError('Provide a reason when approving priority.');
+      return;
+    }
+    setPrioritySaving(true);
+    setPriorityError('');
+    setSuccess('');
+    try {
+      await bookingsApi.setPriority(getId(priorityBooking), {
+        priority_approved: priorityApproved,
+        priority_reason: priorityReason.trim(),
+      });
+      setSuccess('Booking priority status updated.');
+      setPriorityBooking(null);
+      await loadAll(selectedDate);
+    } catch (err) {
+      setPriorityError(err?.message || 'Failed to update priority status.');
+    } finally {
+      setPrioritySaving(false);
     }
   };
 
@@ -292,8 +339,15 @@ export default function Scheduling() {
       label: 'Priority / Group Rate',
       render: (row) => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          {row.priority_label || row.priority ? (
-            <StatusBadge status={row.priority_label || row.priority} variant="info" />
+          {row.priority_approved ? (
+            <>
+              <StatusBadge status="Priority Approved" variant="warning" />
+              {row.priority_reason && (
+                <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                  {row.priority_reason}
+                </span>
+              )}
+            </>
           ) : (
             <span>Standard</span>
           )}
@@ -315,14 +369,27 @@ export default function Scheduling() {
       key: 'actions',
       label: 'Action',
       render: (row) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={UserCheck}
-          onClick={() => openAssignModal(row)}
-        >
-          Assign
-        </Button>
+        <div className="row-actions">
+          {canApprovePriority && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openPriorityModal(row)}
+              >
+                Priority
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={UserCheck}
+                onClick={() => openAssignModal(row)}
+              >
+                Assign
+              </Button>
+            </>
+          )}
+        </div>
       ),
     },
   ];
@@ -560,17 +627,79 @@ export default function Scheduling() {
               disabled={assignSubmitting}
             />
             <InputField
-              label="Estimated Travel Time (Minutes)"
-              name="travel_time_minutes"
-              type="number"
-              min="0"
-              placeholder="e.g. 25"
-              value={assignForm.travel_time_minutes}
+              label="Travel From Village (Optional)"
+              name="travel_from_village_id"
+              as="select"
+              placeholder="Same village / no travel lookup"
+              options={villages.map((v) => ({
+                value: String(getId(v)),
+                label: v.district ? `${v.name} (${v.district})` : v.name,
+              }))}
+              value={assignForm.travel_from_village_id}
               onChange={(e) =>
-                setAssignForm((p) => ({ ...p, travel_time_minutes: e.target.value }))
+                setAssignForm((p) => ({ ...p, travel_from_village_id: e.target.value }))
               }
+              helperText="Backend calculates travel minutes when a village route is configured."
               fullWidth
               disabled={assignSubmitting}
+            />
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(priorityBooking)}
+        title="Priority Approval"
+        subtitle={
+          priorityBooking
+            ? `Booking #${getId(priorityBooking)} · ${priorityBooking.farmer_name || 'Farmer'}`
+            : undefined
+        }
+        onClose={() => !prioritySaving && setPriorityBooking(null)}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => setPriorityBooking(null)}
+              disabled={prioritySaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="priority-form"
+              variant="primary"
+              disabled={prioritySaving}
+            >
+              {prioritySaving ? 'Saving...' : 'Save Priority'}
+            </Button>
+          </>
+        }
+      >
+        <form id="priority-form" onSubmit={handlePrioritySubmit} noValidate>
+          {priorityError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={priorityError} onClose={() => setPriorityError('')} />
+            </div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+              <input
+                type="checkbox"
+                checked={priorityApproved}
+                onChange={(e) => setPriorityApproved(e.target.checked)}
+                disabled={prioritySaving}
+              />
+              <span>Approve priority flag (queue remains chronologically visible)</span>
+            </label>
+            <InputField
+              label="Priority Reason"
+              name="priorityReason"
+              as="textarea"
+              value={priorityReason}
+              onChange={(e) => setPriorityReason(e.target.value)}
+              placeholder="Required when approving priority (e.g. crop ripening emergency)"
+              disabled={prioritySaving}
             />
           </div>
         </form>

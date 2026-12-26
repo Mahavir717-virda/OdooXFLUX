@@ -39,13 +39,25 @@ export async function generateBookingInvoice(bookingId, { due_date } = {}) {
         `SELECT b.id,
                 w.actual_hours,
                 w.actual_area_acres,
-                e.rental_rate,
+                COALESCE(
+                  (
+                    SELECT ro.special_rate
+                    FROM farmer_group_members fgm
+                    JOIN rate_overrides ro
+                      ON ro.group_id = fgm.group_id
+                     AND ro.equipment_type = b.equipment_type
+                    WHERE fgm.farmer_id = b.farmer_id
+                    ORDER BY fgm.group_id
+                    LIMIT 1
+                  ),
+                  e.rental_rate
+                ) AS rental_rate,
                 e.rental_unit,
                 e.name AS equipment_name,
                 e.equipment_type
          FROM bookings b
          JOIN work_logs w ON w.booking_id = b.id
-         JOIN booking_assignments ba ON ba.booking_id = b.id
+         JOIN booking_assignments ba ON ba.booking_id = b.id AND ba.status <> 'cancelled'
          JOIN equipment e ON e.id = ba.equipment_id
          WHERE b.id = $1
            AND b.status = 'completed'
@@ -54,21 +66,25 @@ export async function generateBookingInvoice(bookingId, { due_date } = {}) {
         [bookingId]
       )
     ).rows[0];
+
     if (!job)
       throw fail('A completed booking with a completed work log is required.', 400);
     const exists = await c.query(
       'SELECT id FROM invoices WHERE booking_id=$1 FOR UPDATE',
       [bookingId]
     );
+
     if (exists.rows[0])
       throw fail('An invoice already exists for this completed booking.');
     const quantity =
       job.rental_unit === 'acre' ? job.actual_area_acres : job.actual_hours;
+
     if (quantity == null)
       throw fail(
         `Completed ${job.rental_unit === 'acre' ? 'area' : 'working hours'} are required before billing.`,
         400
       );
+
     const invoice = (
       await c.query(
         `INSERT INTO invoices (
@@ -93,15 +109,20 @@ export async function generateBookingInvoice(bookingId, { due_date } = {}) {
         [bookingId, quantity, job.rental_rate, due_date || null]
       )
     ).rows[0];
+
     const unit = job.rental_unit === 'acre' ? 'acre' : 'hour';
+
     const description = `${job.equipment_name} (${job.equipment_type}) rental; operator and diesel included where applicable`;
+    
     await c.query(
       'INSERT INTO invoice_line_items (invoice_id,description,quantity,unit,unit_rate,amount) VALUES ($1,$2,$3,$4,$5,ROUND($3::numeric*$5::numeric,2))',
       [invoice.id, description, quantity, unit, job.rental_rate]
     );
+    
     await c.query('COMMIT');
     return invoiceDetail(c, invoice.id);
   } catch (e) {
+    
     await c.query('ROLLBACK');
     throw e;
   } finally {
@@ -126,14 +147,34 @@ export async function generateToolInvoice(rentalId, { due_date } = {}) {
         [rentalId]
       )
     ).rows[0];
+
     if (!rental)
       throw fail('A returned tool rental is required.', 400);
+    
     const exists = await c.query(
       'SELECT id FROM invoices WHERE tool_rental_id=$1 FOR UPDATE',
       [rentalId]
     );
     if (exists.rows[0])
       throw fail('An invoice already exists for this tool rental.');
+    const totalCharges = Number(
+      (
+        Number(rental.rental_amount) +
+        Number(rental.late_fee) +
+        Number(rental.damage_deduction)
+      ).toFixed(2)
+    );
+    // Late fee and damage deductions are already withheld from the security deposit.
+    const depositApplied = Number(
+      Math.min(
+        Number(rental.deposit_amount),
+        Number(rental.late_fee) + Number(rental.damage_deduction)
+      ).toFixed(2)
+    );
+    const balanceAmount = Number((totalCharges - depositApplied).toFixed(2));
+    const status =
+      balanceAmount === 0 ? 'paid' : depositApplied > 0 ? 'partial' : 'unpaid';
+
     const invoice = (
       await c.query(
         `INSERT INTO invoices (
@@ -145,21 +186,14 @@ export async function generateToolInvoice(rentalId, { due_date } = {}) {
            status,
            due_date
          )
-         VALUES (
-           $1,
-           ROUND($2::numeric + $3::numeric + $4::numeric, 2),
-           0,
-           ROUND($2::numeric + $3::numeric + $4::numeric, 2),
-           0,
-           'unpaid',
-           $5
-         )
+         VALUES ($1, $2, $3, $4, 0, $5, $6)
          RETURNING *`,
         [
           rentalId,
-          rental.rental_amount,
-          rental.late_fee,
-          rental.damage_deduction,
+          totalCharges,
+          depositApplied,
+          balanceAmount,
+          status,
           due_date || null,
         ]
       )
