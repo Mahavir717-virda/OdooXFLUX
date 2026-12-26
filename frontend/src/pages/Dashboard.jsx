@@ -19,6 +19,7 @@ import {
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DashboardCard from '../components/DashboardCard';
+import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Loading from '../components/Loading';
 import StatusBadge from '../components/StatusBadge';
@@ -413,14 +414,17 @@ export default function Dashboard() {
             <Button variant="outline" icon={RefreshCw} onClick={loadDashboard} disabled={loading}>
               Refresh
             </Button>
-            <Button variant="outline" icon={Download} onClick={exportCsv} disabled={loading || !data}>
-              Export CSV
-            </Button>
-            <Button variant="outline" icon={Share2} onClick={shareSummary} disabled={loading || !data}>
-              Share
-            </Button>
           </div>
         </div>
+      </div>
+
+      <div className="dash-export-bar">
+        <Button variant="outline" size="sm" icon={Download} onClick={exportCsv} disabled={loading || !data}>
+          Export CSV
+        </Button>
+        <Button variant="outline" size="sm" icon={Share2} onClick={shareSummary} disabled={loading || !data}>
+          Share
+        </Button>
       </div>
 
       {shareMsg && <SuccessBanner message={shareMsg} onClose={() => setShareMsg('')} />}
