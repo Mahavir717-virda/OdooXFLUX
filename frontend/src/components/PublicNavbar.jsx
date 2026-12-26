@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Menu, Sprout, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
+import dhartiLogo from '../assets/dharti-logo.png';
 
 export default function PublicNavbar() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -17,8 +18,15 @@ export default function PublicNavbar() {
     <header className="pub-navbar">
       <div className="pub-navbar-inner">
         <Link to="/" className="pub-brand">
-          <span className="pub-brand-badge" aria-hidden="true">
-            <Sprout size={20} />
+          <span
+            className="pub-brand-badge"
+            style={{ background: '#ffffff', padding: 2, overflow: 'hidden' }}
+          >
+            <img
+              src={dhartiLogo}
+              alt="Dharti Agri Rentals"
+              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            />
           </span>
           <span>Dharti Agri Rentals</span>
         </Link>
