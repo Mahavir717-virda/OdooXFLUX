@@ -93,7 +93,9 @@ export default function Bookings() {
     try {
       const [bookingList, farmerList, villageList] = await Promise.all([
         bookingsApi.list(),
-        farmersApi.list().catch(() => []),
+        canManageBookings || role === ROLES.FARMER
+          ? farmersApi.list().catch(() => [])
+          : Promise.resolve([]),
         villagesApi.list().catch(() => []),
       ]);
       setBookings(bookingList);
@@ -111,7 +113,9 @@ export default function Bookings() {
     let active = true;
     Promise.all([
       bookingsApi.list(),
-      farmersApi.list().catch(() => []),
+      canManageBookings || role === ROLES.FARMER
+        ? farmersApi.list().catch(() => [])
+        : Promise.resolve([]),
       villagesApi.list().catch(() => []),
     ])
       .then(([bookingList, farmerList, villageList]) => {
@@ -282,11 +286,6 @@ export default function Bookings() {
       label: 'Requested Date',
       render: (row) =>
         row.requested_date ? formatDateOnly(row.requested_date) : '—',
-    },
-    {
-      key: 'request_source',
-      label: 'Source',
-      render: (row) => formatLabel(row.request_source || row.source),
     },
     {
       key: 'status',
@@ -517,12 +516,6 @@ export default function Bookings() {
                 {viewingBooking.requested_date
                   ? String(viewingBooking.requested_date).slice(0, 10)
                   : '—'}
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Request Source</span>
-              <span className="detail-value">
-                {viewingBooking.request_source || viewingBooking.source || '—'}
               </span>
             </div>
             <div className="detail-item">
