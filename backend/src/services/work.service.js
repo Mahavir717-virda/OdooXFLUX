@@ -1,0 +1,181 @@
+import pool from '../config/db.js';
+
+const err = (message, statusCode = 409) =>
+  Object.assign(new Error(message), { statusCode });
+
+async function operatorAssignment(client, bookingId, userId, lock = false) {
+  const r = await client.query(
+    `SELECT ba.*, b.status AS booking_status, e.id AS equipment_id
+     FROM booking_assignments ba
+     JOIN bookings b ON b.id = ba.booking_id
+     JOIN operators o ON o.id = ba.operator_id
+     JOIN equipment e ON e.id = ba.equipment_id
+     WHERE ba.booking_id = $1
+       AND o.user_id = $2
+       AND ba.status IN ('assigned', 'en_route', 'in_progress')
+     ${lock ? 'FOR UPDATE OF ba, b, e' : ''}`,
+    [bookingId, userId]
+  );
+  return r.rows[0] || null;
+}
+
+export async function assignedBookings(userId) {
+  const r = await pool.query(
+    `SELECT b.*,
+            ba.id AS assignment_id,
+            ba.start_time,
+            ba.end_time,
+            ba.status AS assignment_status,
+            e.name AS equipment_name
+     FROM booking_assignments ba
+     JOIN operators o ON o.id = ba.operator_id
+     JOIN bookings b ON b.id = ba.booking_id
+     JOIN equipment e ON e.id = ba.equipment_id
+     WHERE o.user_id = $1
+       AND ba.status IN ('assigned', 'en_route', 'in_progress')
+     ORDER BY ba.start_time`,
+    [userId]
+  );
+  return r.rows;
+}
+
+export async function startWork(bookingId, userId, start_meter) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const a = await operatorAssignment(c, bookingId, userId, true);
+    if (!a) throw err('You are not assigned to an active booking.', 403);
+    const prior = await c.query(
+      'SELECT id FROM work_logs WHERE booking_id=$1 FOR UPDATE',
+      [bookingId]
+    );
+    if (prior.rows.length) throw err('A work log already exists for this booking.');
+    const w = await c.query(
+      'INSERT INTO work_logs (booking_id,start_meter) VALUES ($1,$2) RETURNING *',
+      [bookingId, start_meter]
+    );
+    await c.query(
+      "UPDATE booking_assignments SET status='in_progress' WHERE id=$1",
+      [a.id]
+    );
+    await c.query(
+      "UPDATE bookings SET status='in_progress' WHERE id=$1",
+      [bookingId]
+    );
+    await c.query(
+      "UPDATE equipment SET status='in_use' WHERE id=$1 AND status <> 'maintenance'",
+      [a.equipment_id]
+    );
+    await c.query('COMMIT');
+    return w.rows[0];
+  } catch (e) {
+    await c.query('ROLLBACK');
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function getWorkLog(bookingId) {
+  const r = await pool.query('SELECT * FROM work_logs WHERE booking_id=$1', [
+    bookingId,
+  ]);
+  return r.rows[0] || null;
+}
+
+export async function updateWork(bookingId, userId, fields) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const a = await operatorAssignment(c, bookingId, userId, true);
+    if (!a) throw err('You are not assigned to this active booking.', 403);
+    const old = await c.query(
+      'SELECT * FROM work_logs WHERE booking_id=$1 FOR UPDATE',
+      [bookingId]
+    );
+    if (!old.rows[0]) throw err('Start the job before recording work.', 400);
+    const start = fields.start_meter ?? old.rows[0].start_meter;
+    const end = fields.end_meter ?? old.rows[0].end_meter;
+    if (end != null && start != null && Number(end) < Number(start))
+      throw err('end_meter cannot be less than start_meter.', 400);
+    const r = await c.query(
+      `UPDATE work_logs
+       SET start_meter = COALESCE($1, start_meter),
+           end_meter = COALESCE($2, end_meter),
+           actual_hours = COALESCE($3, actual_hours),
+           actual_area_acres = COALESCE($4, actual_area_acres),
+           photo_url = COALESCE($5, photo_url)
+       WHERE booking_id = $6
+       RETURNING *`,
+      [
+        fields.start_meter ?? null,
+        fields.end_meter ?? null,
+        fields.actual_hours ?? null,
+        fields.actual_area_acres ?? null,
+        fields.photo_url ?? null,
+        bookingId,
+      ]
+    );
+    await c.query('COMMIT');
+    return r.rows[0];
+  } catch (e) {
+    await c.query('ROLLBACK');
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function completeWork(bookingId, userId) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const a = await operatorAssignment(c, bookingId, userId, true);
+    if (!a) throw err('You are not assigned to this active booking.', 403);
+    const w = await c.query(
+      'SELECT * FROM work_logs WHERE booking_id=$1 FOR UPDATE',
+      [bookingId]
+    );
+    if (!w.rows[0] || w.rows[0].end_meter == null)
+      throw err('An ending meter reading is required before completion.', 400);
+    await c.query(
+      'UPDATE work_logs SET completed_at=CURRENT_TIMESTAMP WHERE booking_id=$1',
+      [bookingId]
+    );
+    await c.query(
+      "UPDATE booking_assignments SET status='completed' WHERE id=$1",
+      [a.id]
+    );
+    await c.query(
+      "UPDATE bookings SET status='completed' WHERE id=$1",
+      [bookingId]
+    );
+    await c.query(
+      'UPDATE equipment SET meter_reading=GREATEST(meter_reading,$1),status=CASE WHEN status=\'maintenance\' THEN status ELSE \'available\' END WHERE id=$2',
+      [w.rows[0].end_meter, a.equipment_id]
+    );
+    await c.query('COMMIT');
+    return getWorkLog(bookingId);
+  } catch (e) {
+    await c.query('ROLLBACK');
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function confirmWork(bookingId) {
+  const r = await pool.query(
+    'UPDATE work_logs SET farmer_confirmed=true WHERE booking_id=$1 AND completed_at IS NOT NULL RETURNING *',
+    [bookingId]
+  );
+  return r.rows[0] || null;
+}
+
+export async function farmerOwnsBooking(bookingId, userId) {
+  const r = await pool.query(
+    'SELECT 1 FROM bookings b JOIN farmers f ON f.id=b.farmer_id WHERE b.id=$1 AND f.user_id=$2',
+    [bookingId, userId]
+  );
+  return Boolean(r.rows[0]);
+}
