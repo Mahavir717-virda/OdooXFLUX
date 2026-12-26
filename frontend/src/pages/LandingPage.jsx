@@ -1,20 +1,17 @@
-import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
   BarChart3,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
   Languages,
   Receipt,
-  Sprout,
   UserCog,
   Users,
   Wrench,
 } from 'lucide-react';
 import PublicNavbar from '../components/PublicNavbar';
 import Footer from '../components/Footer';
-import loginSunrise from '../assets/login-sunrise.jpg';
+import DhartiHero from '../components/DhartiHero';
 
 const FEATURES = [
   {
@@ -95,39 +92,7 @@ export default function LandingPage() {
     <div className="landing-page">
       <PublicNavbar />
 
-      {/* Full-Width Sunrise Tractor Hero matching Login & Dashboard */}
-      <section id="home" className="landing-hero">
-        <img
-          src={loginSunrise}
-          alt="Indian farmer driving a green tractor in a sunlit green field"
-          className="landing-hero-img"
-        />
-        <div className="landing-hero-overlay" aria-hidden="true" />
-        <div className="landing-container landing-hero-inner">
-          <div className="landing-hero-copy">
-            <div className="landing-hero-pill">
-              <Sprout size={15} aria-hidden="true" />
-              <span>Agricultural Equipment Rental Platform</span>
-            </div>
-            <h1 className="landing-hero-title">
-              Smart Agricultural Equipment Rental, Made Simple.
-            </h1>
-            <p className="landing-hero-subtitle">
-              Empowering farmers with easy access to tractors, harvesters, seed
-              drills and essential farming equipment through one simple platform.
-            </p>
-            <div className="hero-actions">
-              <Link to="/signup" className="btn btn-lg landing-btn-gold">
-                Get Started
-                <ArrowRight size={17} aria-hidden="true" />
-              </Link>
-              <a href="#features" className="btn btn-lg landing-btn-glass">
-                Explore Features
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
+      <DhartiHero />
 
       {/* Features Section */}
       <section id="features" className="section">
