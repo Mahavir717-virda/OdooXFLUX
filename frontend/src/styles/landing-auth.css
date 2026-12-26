@@ -913,10 +913,17 @@
    ========================================================================== */
 
 .landing-page {
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' fill='none' stroke='%232f7d4f' stroke-opacity='.09' stroke-width='1.5'%3E%3Cpath d='M130 60C210 40 250 110 220 170S110 240 70 180 60 77 130 60zM135 25C250 0 300 110 255 200S80 285 35 200 30 48 135 25zM370 310C430 290 480 350 450 410S350 470 320 420 310 330 370 310zM375 270C480 250 525 355 485 440S320 515 285 440 275 291 375 270z'/%3E%3C/svg%3E")
-      fixed,
-    linear-gradient(160deg, #eef6f1, #f7f9f5 45%, #eaf3ec) fixed;
+  background: #f4f5f1;
+  color: #17241c;
+}
+
+.landing-page .feature-card,
+.landing-page .step-card,
+.landing-page .about-panel {
+  background: #ffffff;
+  border: 1px solid #e3e6de;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px #17241c0d;
 }
 
 .landing-hero {
@@ -925,7 +932,7 @@
   display: flex;
   align-items: center;
   overflow: hidden;
-  background-color: #173526;
+  background-color: #143d28;
 }
 
 .landing-hero-img {
@@ -934,7 +941,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 42%;
+  object-position: left 42%;
   display: block;
 }
 
@@ -942,10 +949,11 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    95deg,
-    rgba(23, 53, 38, 0.86) 0%,
-    rgba(23, 53, 38, 0.54) 48%,
-    rgba(23, 53, 38, 0.14) 100%
+    270deg,
+    rgba(20, 61, 40, 0.9) 0%,
+    rgba(20, 61, 40, 0.68) 44%,
+    rgba(20, 61, 40, 0.14) 78%,
+    rgba(20, 61, 40, 0.04) 100%
   );
 }
 
@@ -953,13 +961,34 @@
   position: relative;
   z-index: 2;
   width: 100%;
+  display: flex;
+  justify-content: flex-end;
   padding-top: 72px;
   padding-bottom: 72px;
 }
 
 .landing-hero-copy {
-  max-width: 620px;
+  max-width: 560px;
   color: #ffffff;
+  text-align: left;
+}
+
+@media (max-width: 760px) {
+  .landing-hero-img {
+    object-position: center 42%;
+  }
+
+  .landing-hero-overlay {
+    background: linear-gradient(
+      180deg,
+      rgba(20, 61, 40, 0.72) 0%,
+      rgba(20, 61, 40, 0.88) 100%
+    );
+  }
+
+  .landing-hero-inner {
+    justify-content: flex-start;
+  }
 }
 
 .landing-hero-pill {
