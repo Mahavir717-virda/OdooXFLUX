@@ -4,7 +4,7 @@ export default function PageHeader({
   title,
   description,
   actions,
-  showApiNotice = true,
+  showApiNotice = false,
   apiEndpoint,
 }) {
   return (
@@ -21,8 +21,7 @@ export default function PageHeader({
         <div className="api-notice" role="note">
           <Info size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
           <span>
-            Layout ready — backend API is not connected yet
-            {apiEndpoint ? ` (${apiEndpoint})` : ''}. Action buttons are disabled until API integration is completed.
+            This screen connects to <code>{apiEndpoint}</code> when the backend module is available.
           </span>
         </div>
       )}

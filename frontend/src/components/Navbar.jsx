@@ -1,16 +1,23 @@
-import { Menu, Search } from 'lucide-react';
+import { LogOut, Menu } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export default function Navbar({ title, subtitle, onMenuClick }) {
-  const { user } = useAuth();
-  const displayName = user?.name || 'Admin User';
-  const displayRole = user?.role || 'Not Signed In';
+  const { user, role, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const displayName = user?.name || 'User';
   const initials = displayName
     .split(' ')
     .map((part) => part[0])
     .join('')
     .slice(0, 2)
     .toUpperCase();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <header className="topbar">
@@ -30,25 +37,25 @@ export default function Navbar({ title, subtitle, onMenuClick }) {
       </div>
 
       <div className="topbar-right">
-        <div className="topbar-search" aria-label="Global search (UI only)">
-          <Search size={15} aria-hidden="true" />
-          <input
-            type="text"
-            placeholder="Search (connect API)..."
-            disabled
-            aria-label="Search disabled until API is connected"
-          />
-        </div>
-
         <div className="topbar-user">
           <div className="topbar-avatar" aria-hidden="true">
             {initials}
           </div>
           <div className="topbar-user-info">
             <span className="topbar-user-name">{displayName}</span>
-            <span className="topbar-user-role">{displayRole}</span>
+            <span className="role-pill">{role || 'guest'}</span>
           </div>
         </div>
+
+        <button
+          type="button"
+          className="topbar-logout-btn"
+          onClick={handleLogout}
+          aria-label="Sign out"
+        >
+          <LogOut size={15} aria-hidden="true" />
+          <span className="topbar-logout-text">Logout</span>
+        </button>
       </div>
     </header>
   );

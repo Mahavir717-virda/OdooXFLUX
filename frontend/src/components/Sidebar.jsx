@@ -18,12 +18,14 @@ import {
   Sprout,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { canAccessRoute, ROLES } from '../config/roles';
 
 const NAVIGATION_GROUPS = [
   {
     label: 'Overview',
     items: [
-      { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+      { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
     ],
   },
   {
@@ -38,9 +40,24 @@ const NAVIGATION_GROUPS = [
   {
     label: 'Operations',
     items: [
-      { label: 'Bookings', path: '/bookings', icon: ClipboardList },
+      {
+        label: 'Bookings',
+        path: '/bookings',
+        icon: ClipboardList,
+        roleLabels: {
+          [ROLES.OPERATOR]: 'Assigned Jobs',
+          [ROLES.FARMER]: 'My Bookings',
+        },
+      },
       { label: 'Schedule', path: '/schedule', icon: CalendarDays },
-      { label: 'Work Tracking', path: '/work-tracking', icon: Timer },
+      {
+        label: 'Work Tracking',
+        path: '/work-tracking',
+        icon: Timer,
+        roleLabels: {
+          [ROLES.FARMER]: 'Work Confirmations',
+        },
+      },
       { label: 'Tool Rentals', path: '/tool-rentals', icon: Hammer },
       { label: 'Maintenance', path: '/maintenance', icon: Wrench },
       { label: 'Fuel Records', path: '/fuel-records', icon: Fuel },
@@ -58,6 +75,13 @@ const NAVIGATION_GROUPS = [
 ];
 
 export default function Sidebar({ isOpen, onClose }) {
+  const { role } = useAuth();
+
+  const visibleGroups = NAVIGATION_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => canAccessRoute(role, item.path)),
+  })).filter((group) => group.items.length > 0);
+
   return (
     <>
       <div
@@ -87,32 +111,35 @@ export default function Sidebar({ isOpen, onClose }) {
         </div>
 
         <nav className="sidebar-nav">
-          {NAVIGATION_GROUPS.map((group) => (
+          {visibleGroups.map((group) => (
             <div key={group.label}>
               <div className="sidebar-group-label">{group.label}</div>
               <ul className="sidebar-list">
-                {group.items.map(({ label, path, icon: Icon }) => (
-                  <li key={path}>
-                    <NavLink
-                      to={path}
-                      end={path === '/'}
-                      onClick={onClose}
-                      className={({ isActive }) =>
-                        `sidebar-link ${isActive ? 'active' : ''}`
-                      }
-                    >
-                      <Icon size={17} aria-hidden="true" />
-                      <span>{label}</span>
-                    </NavLink>
-                  </li>
-                ))}
+                {group.items.map(({ label, path, icon: Icon, roleLabels }) => {
+                  const displayLabel = roleLabels?.[role] || label;
+                  return (
+                    <li key={path}>
+                      <NavLink
+                        to={path}
+                        end={path === '/'}
+                        onClick={onClose}
+                        className={({ isActive }) =>
+                          `sidebar-link ${isActive ? 'active' : ''}`
+                        }
+                      >
+                        <Icon size={17} aria-hidden="true" />
+                        <span>{displayLabel}</span>
+                      </NavLink>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           ))}
         </nav>
 
         <div className="sidebar-footer">
-          Dharti Agri Rentals &middot; UI Shell
+          Dharti Agri Rentals &middot; Role: {role || 'guest'}
         </div>
       </aside>
     </>

@@ -1,9 +1,9 @@
-import { AlertCircle, Inbox, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Inbox, RefreshCw, X } from 'lucide-react';
 import Button from './Button';
 
 export function EmptyState({
   title = 'No records available',
-  description = 'Data will appear here once connected to the backend API.',
+  description = 'Data will appear here once records are added or loaded from the backend API.',
   icon: Icon = Inbox,
   actionLabel,
   onAction,
@@ -45,7 +45,7 @@ export function ErrorState({
   );
 }
 
-export function ErrorBanner({ message, onRetry }) {
+export function ErrorBanner({ message, onRetry, onClose }) {
   if (!message) return null;
 
   return (
@@ -54,10 +54,45 @@ export function ErrorBanner({ message, onRetry }) {
         <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
         <span>{message}</span>
       </div>
-      {onRetry && (
-        <Button variant="danger" size="sm" icon={RefreshCw} onClick={onRetry}>
-          Retry
-        </Button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {onRetry && (
+          <Button variant="danger" size="sm" icon={RefreshCw} onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+        {onClose && (
+          <button
+            type="button"
+            className="banner-close"
+            onClick={onClose}
+            aria-label="Dismiss error"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SuccessBanner({ message, onClose }) {
+  if (!message) return null;
+
+  return (
+    <div className="success-banner" role="status">
+      <div className="banner-body">
+        <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+        <span>{message}</span>
+      </div>
+      {onClose && (
+        <button
+          type="button"
+          className="banner-close"
+          onClick={onClose}
+          aria-label="Dismiss message"
+        >
+          <X size={16} />
+        </button>
       )}
     </div>
   );
