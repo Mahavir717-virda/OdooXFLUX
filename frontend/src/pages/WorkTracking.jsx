@@ -170,11 +170,12 @@ export default function WorkTracking() {
         photo_url: completeForm.photo_url.trim() || undefined,
         notes: completeForm.notes.trim() || undefined,
       }).then((res) => {
-        setSuccess(
-          res?.follow_up_booking
-            ? `Work completed. Straw reaper follow-up booking #${res.follow_up_booking.id} created automatically.`
-            : 'Work completion submitted successfully.'
-        );
+        const parts = ['Work completed.'];
+        if (res?.invoice?.id) parts.push(`Invoice #${res.invoice.id} generated automatically.`);
+        else if (res?.invoice_error) parts.push(`(Invoice not generated: ${res.invoice_error})`);
+        if (res?.follow_up_booking)
+          parts.push(`Straw reaper follow-up booking #${res.follow_up_booking.id} created automatically.`);
+        setSuccess(parts.join(' '));
       });
       setCompletingJob(null);
       await loadJobs();

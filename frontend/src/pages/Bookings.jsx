@@ -93,7 +93,7 @@ export default function Bookings() {
     try {
       const [bookingList, farmerList, villageList] = await Promise.all([
         bookingsApi.list(),
-        canManageBookings ? farmersApi.list().catch(() => []) : Promise.resolve([]),
+        farmersApi.list().catch(() => []),
         villagesApi.list().catch(() => []),
       ]);
       setBookings(bookingList);
@@ -105,13 +105,13 @@ export default function Bookings() {
     } finally {
       setLoading(false);
     }
-  }, [canManageBookings]);
+  }, []);
 
   useEffect(() => {
     let active = true;
     Promise.all([
       bookingsApi.list(),
-      canManageBookings ? farmersApi.list().catch(() => []) : Promise.resolve([]),
+      farmersApi.list().catch(() => []),
       villagesApi.list().catch(() => []),
     ])
       .then(([bookingList, farmerList, villageList]) => {
@@ -131,7 +131,7 @@ export default function Bookings() {
     return () => {
       active = false;
     };
-  }, [canManageBookings]);
+  }, []);
 
   const filteredBookings = useMemo(() => {
     const query = search.trim().toLowerCase();

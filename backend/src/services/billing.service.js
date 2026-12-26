@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { notifyFarmerEvent } from './whatsapp.service.js';
 
 const fail = (message, statusCode = 409) =>
   Object.assign(new Error(message), { statusCode });
@@ -120,7 +121,33 @@ export async function generateBookingInvoice(bookingId, { due_date } = {}) {
     );
     
     await c.query('COMMIT');
-    return invoiceDetail(c, invoice.id);
+    const detail = await invoiceDetail(c, invoice.id);
+
+    // Event E: Notify farmer of generated invoice (non-blocking).
+    if (detail) {
+      const fRow = (
+        await pool.query('SELECT farmer_id FROM bookings WHERE id = $1', [bookingId])
+      ).rows[0];
+      if (fRow) {
+        await notifyFarmerEvent({
+          eventType: 'invoice_generated',
+          farmerId: fRow.farmer_id,
+          bookingId: Number(bookingId),
+          invoiceId: detail.id,
+          idempotencyKey: `invoice_generated:invoice:${detail.id}`,
+          data: {
+            farmer_name: detail.farmer_name,
+            phone: detail.farmer_phone,
+            invoice_id: detail.id,
+            booking_id: detail.booking_id,
+            total_amount: detail.total_amount,
+            paid_amount: detail.paid_amount,
+            balance_amount: detail.balance_amount,
+          },
+        });
+      }
+    }
+    return detail;
   } catch (e) {
     
     await c.query('ROLLBACK');
@@ -222,7 +249,27 @@ export async function generateToolInvoice(rentalId, { due_date } = {}) {
       [invoice.id, 'Damage deduction', 'charge', rental.damage_deduction]
     );
     await c.query('COMMIT');
-    return invoiceDetail(c, invoice.id);
+    const detail = await invoiceDetail(c, invoice.id);
+
+    // Event E: Notify farmer of generated tool rental invoice (non-blocking).
+    if (detail) {
+      await notifyFarmerEvent({
+        eventType: 'invoice_generated',
+        farmerId: rental.farmer_id,
+        invoiceId: detail.id,
+        idempotencyKey: `invoice_generated:invoice:${detail.id}`,
+        data: {
+          farmer_name: detail.farmer_name,
+          phone: detail.farmer_phone,
+          invoice_id: detail.id,
+          booking_id: `TR-${rentalId}`,
+          total_amount: detail.total_amount,
+          paid_amount: detail.paid_amount,
+          balance_amount: detail.balance_amount,
+        },
+      });
+    }
+    return detail;
   } catch (e) {
     await c.query('ROLLBACK');
     throw e;

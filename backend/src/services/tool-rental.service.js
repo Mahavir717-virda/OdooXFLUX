@@ -117,7 +117,7 @@ export async function returnTool(id, data) {
   }
 }
 
-export async function listRentals({ status, farmer_id }) {
+export async function listRentals({ status, farmer_id, farmer_user_id }) {
   const r = await pool.query(
     `SELECT tr.*,
             e.name AS equipment_name,
@@ -129,8 +129,9 @@ export async function listRentals({ status, farmer_id }) {
      JOIN users u ON u.id = f.user_id
      WHERE ($1::text IS NULL OR tr.status = $1)
        AND ($2::int IS NULL OR tr.farmer_id = $2)
+       AND ($3::int IS NULL OR f.user_id = $3)
      ORDER BY tr.checkout_date DESC`,
-    [status || null, farmer_id || null]
+    [status || null, farmer_id || null, farmer_user_id || null]
   );
   return r.rows;
 }

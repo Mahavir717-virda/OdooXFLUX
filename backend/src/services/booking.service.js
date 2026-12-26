@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { notifyFarmerEvent } from './whatsapp.service.js';
 
 const bookingSelect = `
   SELECT b.*, f.user_id AS farmer_user_id, u.name AS farmer_name, u.phone AS farmer_phone, v.name AS village_name,
@@ -95,6 +96,34 @@ export async function createBooking(data) {
     );
     const booking = await attachConfirmationMessage(client, result.rows[0]);
     await client.query('COMMIT');
+
+    // Event A: Send WhatsApp booking confirmation if created directly as confirmed.
+    if (booking.status === 'confirmed') {
+      const meta = (
+        await pool.query(
+          `SELECT u.name AS farmer_name, u.phone, v.name AS village_name
+           FROM farmers f JOIN users u ON u.id = f.user_id
+           LEFT JOIN villages v ON v.id = $2
+           WHERE f.id = $1`,
+          [booking.farmer_id, booking.village_id || null]
+        )
+      ).rows[0];
+      await notifyFarmerEvent({
+        eventType: 'booking_confirmation',
+        farmerId: booking.farmer_id,
+        bookingId: booking.id,
+        idempotencyKey: `booking_confirmation:booking:${booking.id}:confirmed`,
+        data: {
+          farmer_name: meta?.farmer_name,
+          phone: meta?.phone,
+          booking_id: booking.id,
+          equipment_type: booking.equipment_type,
+          village_name: meta?.village_name,
+          requested_date: formatLocalDate(booking.requested_date),
+          status: booking.status,
+        },
+      });
+    }
     return booking;
   } catch (e) {
     await client.query('ROLLBACK');
@@ -200,6 +229,10 @@ export async function getBookingById(id) {
 }
 
 export async function updateBooking(id, fields) {
+  const prev = (
+    await pool.query('SELECT * FROM bookings WHERE id = $1', [id])
+  ).rows[0];
+
   const result = await pool.query(
     `UPDATE bookings SET
        village_id = COALESCE($1, village_id),
@@ -226,20 +259,78 @@ export async function updateBooking(id, fields) {
       id,
     ]
   );
+  const updated = result.rows[0] || null;
   // Keep the assignment calendar in step with terminal/active booking states.
-  if (result.rows[0] && fields.status === 'in_progress') {
+  if (updated && fields.status === 'in_progress') {
     await pool.query(
       "UPDATE booking_assignments SET status = 'in_progress' WHERE booking_id = $1 AND status IN ('assigned', 'en_route')",
       [id]
     );
   }
-  if (result.rows[0] && fields.status === 'completed') {
+  if (updated && fields.status === 'completed') {
     await pool.query(
       "UPDATE booking_assignments SET status = 'completed' WHERE booking_id = $1 AND status IN ('assigned', 'en_route', 'in_progress')",
       [id]
     );
   }
-  return result.rows[0] || null;
+
+  // WhatsApp notifications (non-blocking — never fails the booking update).
+  if (updated && prev) {
+    const prevDate = formatLocalDate(prev.requested_date);
+    const nextDate = formatLocalDate(updated.requested_date);
+    const dateChanged = fields.requested_date && prevDate !== nextDate;
+    const newlyConfirmed = fields.status === 'confirmed' && prev.status !== 'confirmed';
+
+    if (newlyConfirmed || dateChanged) {
+      const meta = (
+        await pool.query(
+          `SELECT u.name AS farmer_name, u.phone, v.name AS village_name
+           FROM farmers f JOIN users u ON u.id = f.user_id
+           LEFT JOIN villages v ON v.id = $2
+           WHERE f.id = $1`,
+          [updated.farmer_id, updated.village_id || null]
+        )
+      ).rows[0];
+
+      // Event A: Booking confirmation
+      if (newlyConfirmed) {
+        await notifyFarmerEvent({
+          eventType: 'booking_confirmation',
+          farmerId: updated.farmer_id,
+          bookingId: updated.id,
+          idempotencyKey: `booking_confirmation:booking:${updated.id}:confirmed`,
+          data: {
+            farmer_name: meta?.farmer_name,
+            phone: meta?.phone,
+            booking_id: updated.id,
+            equipment_type: updated.equipment_type,
+            village_name: meta?.village_name,
+            requested_date: nextDate,
+            status: updated.status,
+          },
+        });
+      }
+
+      // Event C: Booking date change
+      if (dateChanged) {
+        await notifyFarmerEvent({
+          eventType: 'booking_change',
+          farmerId: updated.farmer_id,
+          bookingId: updated.id,
+          idempotencyKey: `booking_change:booking:${updated.id}:date:${nextDate}`,
+          data: {
+            farmer_name: meta?.farmer_name,
+            phone: meta?.phone,
+            booking_id: updated.id,
+            change_summary: `Date changed from ${prevDate} to ${nextDate}`,
+            requested_date: nextDate,
+          },
+        });
+      }
+    }
+  }
+
+  return updated;
 }
 
 export async function cancelBooking(id) {
@@ -256,10 +347,24 @@ export async function cancelBooking(id) {
       error.statusCode = 409;
       throw error;
     }
-    await client.query(
-      "UPDATE booking_assignments SET status = 'cancelled' WHERE booking_id = $1 AND status IN ('assigned', 'en_route', 'in_progress')",
+    const released = await client.query(
+      "UPDATE booking_assignments SET status = 'cancelled' WHERE booking_id = $1 AND status IN ('assigned', 'en_route', 'in_progress') RETURNING equipment_id",
       [id]
     );
+    for (const row of released.rows) {
+      await client.query(
+        `UPDATE equipment
+         SET status = 'available'
+         WHERE id = $1
+           AND status IN ('booked', 'in_use')
+           AND NOT EXISTS (
+             SELECT 1 FROM booking_assignments
+             WHERE equipment_id = $1
+               AND status IN ('assigned', 'en_route', 'in_progress')
+           )`,
+        [row.equipment_id]
+      );
+    }
     const result = await client.query(
       "UPDATE bookings SET status = 'cancelled' WHERE id = $1 RETURNING *",
       [id]

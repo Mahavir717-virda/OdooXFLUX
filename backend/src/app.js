@@ -21,6 +21,7 @@ import maintenanceRoutes from './routes/maintenance.routes.js';
 import billingRoutes from './routes/billing.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import reportRoutes from './routes/report.routes.js';
+import notificationRoutes from './routes/notification.routes.js';
 
 const app = express();
 
@@ -57,7 +58,16 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '10mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify(req, _res, buf) {
+      if (req.originalUrl && req.originalUrl.includes('/notifications/webhook')) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 app.use('/uploads', express.static(path.resolve('uploads')));
 
 // Health check endpoint
@@ -98,6 +108,7 @@ app.use('/api/v1/maintenance', maintenanceRoutes);
 app.use('/api/v1/billing', billingRoutes);
 app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/reports', reportRoutes);
+app.use('/api/v1/notifications', notificationRoutes);
 
 // 404 and centralized error handling
 app.use(notFoundHandler);
