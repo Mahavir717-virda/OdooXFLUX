@@ -26,12 +26,17 @@ r.get('/emis', allowRoles('admin', 'manager'), c.emis);
 r.post('/emis', allowRoles('admin', 'manager'), c.createEmi);
 r.put('/emis/:id/pay', allowRoles('admin', 'manager'), c.payEmi);
 
+// Scoped Operator / Farmer submissions
+r.post('/submit', allowRoles('operator', 'farmer'), c.submit);
+r.get('/my-submissions', allowRoles('operator', 'farmer'), c.mySubmissions);
+
 // Core payments CRUD & controlled actions
 r.get('/', allowRoles('admin', 'manager'), c.list);
 r.post('/', allowRoles('admin', 'manager'), c.record);
 r.get('/:id/receipt', allowRoles('admin', 'manager'), c.receiptPdf);
 r.get('/:id', allowRoles('admin', 'manager'), c.details);
 r.post('/:id/verify', allowRoles('admin'), c.verify);
+r.post('/:id/reject', allowRoles('admin'), c.reject);
 r.patch('/:id/notes', allowRoles('admin', 'manager'), c.updateNotes);
 r.post('/:id/reverse', allowRoles('admin'), c.reverse);
 

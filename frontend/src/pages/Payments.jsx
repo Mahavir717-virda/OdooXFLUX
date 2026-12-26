@@ -1,23 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  Banknote,
-  CheckCircle2,
   Copy,
   CreditCard,
   Download,
   Eye,
-  IndianRupee,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
-  Smartphone,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
-import DashboardCard from '../components/DashboardCard';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
@@ -60,14 +54,6 @@ export default function Payments() {
   const isAdmin = role === ROLES.ADMIN;
 
   const [activeTab, setActiveTab] = useState('history');
-  const [summary, setSummary] = useState({
-    total_collected: 0,
-    today_collections: 0,
-    cash_collections: 0,
-    upi_collections: 0,
-    pending_amount: 0,
-    partially_paid_invoices: 0,
-  });
   const [payments, setPayments] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [dues, setDues] = useState([]);
@@ -104,6 +90,11 @@ export default function Payments() {
   const [reversalError, setReversalError] = useState('');
   const [reversing, setReversing] = useState(false);
 
+  const [rejectingPayment, setRejectingPayment] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+
   // Farmer history modal
   const [farmerModal, setFarmerModal] = useState(null);
   const [farmerPayments, setFarmerPayments] = useState([]);
@@ -135,15 +126,13 @@ export default function Payments() {
     setError('');
     try {
       const params = buildFilterParams();
-      const [sum, payList, invList, dueList, remList, vList] = await Promise.all([
-        paymentsApi.getSummary().catch(() => null),
+      const [payList, invList, dueList, remList, vList] = await Promise.all([
         paymentsApi.list(params),
         billingApi.list().catch(() => []),
         paymentsApi.getOutstandingDues().catch(() => []),
         paymentsApi.getReminderHistory().catch(() => []),
         villagesApi.list().catch(() => []),
       ]);
-      if (sum) setSummary(sum);
       setPayments(payList);
       setInvoices(invList);
       setDues(dueList);
@@ -161,16 +150,14 @@ export default function Payments() {
     let active = true;
     const params = buildFilterParams();
     Promise.all([
-      paymentsApi.getSummary().catch(() => null),
       paymentsApi.list(params),
       billingApi.list().catch(() => []),
       paymentsApi.getOutstandingDues().catch(() => []),
       paymentsApi.getReminderHistory().catch(() => []),
       villagesApi.list().catch(() => []),
     ])
-      .then(([sum, payList, invList, dueList, remList, vList]) => {
+      .then(([payList, invList, dueList, remList, vList]) => {
         if (!active) return;
-        if (sum) setSummary(sum);
         setPayments(payList);
         setInvoices(invList);
         setDues(dueList);
@@ -310,6 +297,31 @@ export default function Payments() {
       setError(err?.message || 'Failed to update notes.');
     } finally {
       setSavingNote(false);
+    }
+  };
+
+  const handleReject = async (e) => {
+    e.preventDefault();
+    if (!rejectingPayment) return;
+    if (rejectReason.trim().length < 5) {
+      setRejectError('Provide a rejection reason (at least 5 characters).');
+      return;
+    }
+    setRejecting(true);
+    setRejectError('');
+    try {
+      await paymentsApi.reject(getId(rejectingPayment), rejectReason.trim());
+      setSuccess('Pending payment rejected. Invoice balance remains unchanged.');
+      setRejectingPayment(null);
+      setRejectReason('');
+      if (selectedPayment && getId(selectedPayment) === getId(rejectingPayment)) {
+        setSelectedPayment(null);
+      }
+      await loadData();
+    } catch (err) {
+      setRejectError(err?.message || 'Failed to reject payment.');
+    } finally {
+      setRejecting(false);
     }
   };
 
@@ -524,8 +536,16 @@ export default function Payments() {
     },
     {
       key: 'recorded_by',
-      label: 'Recorded By',
-      render: (row) => row.recorded_by_name || 'Admin',
+      label: 'Source / Collected By',
+      render: (row) => {
+        const src = String(row.source || 'admin').replace(/^./, (c) => c.toUpperCase());
+        const who = row.operator_name || row.recorded_by_name || 'Admin';
+        return (
+          <span>
+            <b>{src}</b> · {who}
+          </span>
+        );
+      },
     },
     {
       key: 'verification_status',
@@ -534,7 +554,9 @@ export default function Payments() {
         const st = String(row.verification_status || 'verified').toLowerCase();
         const label =
           st === 'pending_verification'
-            ? 'Pending UPI'
+            ? 'Pending Verification'
+            : st === 'rejected'
+            ? 'Rejected'
             : st === 'reversed'
             ? 'Reversed'
             : 'Verified';
@@ -567,7 +589,20 @@ export default function Payments() {
                 Verify
               </Button>
             )}
-            {isAdmin && st !== 'reversed' && (
+            {isAdmin && st === 'pending_verification' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setRejectingPayment(row);
+                  setRejectReason('');
+                  setRejectError('');
+                }}
+              >
+                Reject
+              </Button>
+            )}
+            {isAdmin && st === 'verified' && (
               <Button
                 variant="outline"
                 size="sm"
@@ -647,16 +682,6 @@ export default function Payments() {
 
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadData} />}
-
-      {/* 6 Summary KPI Cards */}
-      <div className="stats-grid kpis-gradient" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
-        <DashboardCard title="Total Collected" value={money(summary.total_collected)} helper="Excludes reversals" icon={IndianRupee} />
-        <DashboardCard title="Today's Collections" value={money(summary.today_collections)} helper="Received today" icon={CheckCircle2} />
-        <DashboardCard title="Cash Collections" value={money(summary.cash_collections)} helper="Verified cash" icon={Banknote} />
-        <DashboardCard title="UPI Collections" value={money(summary.upi_collections)} helper="Recorded UPI" icon={Smartphone} />
-        <DashboardCard title="Pending Amount" value={money(summary.pending_amount)} helper="Unpaid invoice balance" icon={CreditCard} />
-        <DashboardCard title="Partially Paid" value={summary.partially_paid_invoices ?? 0} helper="Open partial invoices" icon={AlertTriangle} />
-      </div>
 
       <div className="tabs" role="tablist">
         <button type="button" className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`} onClick={() => setActiveTab('history')}>
@@ -926,12 +951,39 @@ export default function Payments() {
             {isAdmin &&
               selectedPayment &&
               String(selectedPayment.verification_status).toLowerCase() === 'pending_verification' && (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setRejectingPayment(selectedPayment);
+                      setRejectReason('');
+                      setRejectError('');
+                    }}
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    icon={ShieldCheck}
+                    onClick={() => handleVerify(selectedPayment)}
+                  >
+                    Verify Payment
+                  </Button>
+                </>
+              )}
+            {isAdmin &&
+              selectedPayment &&
+              String(selectedPayment.verification_status).toLowerCase() === 'verified' && (
                 <Button
-                  variant="secondary"
-                  icon={ShieldCheck}
-                  onClick={() => handleVerify(selectedPayment)}
+                  variant="outline"
+                  icon={RotateCcw}
+                  onClick={() => {
+                    setReversingPayment(selectedPayment);
+                    setReversalReason('');
+                    setReversalError('');
+                  }}
                 >
-                  Verify UPI
+                  Reverse
                 </Button>
               )}
             <Button variant="primary" onClick={() => setSelectedPayment(null)}>
@@ -999,8 +1051,16 @@ export default function Payments() {
                 <div className="inv-box">
                   <div className="inv-box-title">Transaction Details</div>
                   <div className="inv-kv">
+                    <span>Payment ID</span>
+                    <b>#{getId(selectedPayment)}</b>
+                  </div>
+                  <div className="inv-kv">
                     <span>Invoice #</span>
                     <b>{selectedPayment.invoice_number || `INV-${selectedPayment.invoice_id}`}</b>
+                  </div>
+                  <div className="inv-kv">
+                    <span>Equipment</span>
+                    <b>{selectedPayment.equipment_name || '—'}</b>
                   </div>
                   <div className="inv-kv">
                     <span>Method</span>
@@ -1015,9 +1075,35 @@ export default function Payments() {
                     <b>{formatDate(selectedPayment.payment_date)}</b>
                   </div>
                   <div className="inv-kv">
-                    <span>Recorded By</span>
-                    <b>{selectedPayment.recorded_by_name || 'Admin'}</b>
+                    <span>Collection Source</span>
+                    <b>{String(selectedPayment.source || 'admin').replace(/^./, (c) => c.toUpperCase())}</b>
                   </div>
+                  <div className="inv-kv">
+                    <span>Collected By</span>
+                    <b>{selectedPayment.operator_name || selectedPayment.recorded_by_name || 'Admin'}</b>
+                  </div>
+                  {selectedPayment.verified_by_name && (
+                    <div className="inv-kv">
+                      <span>Verified By</span>
+                      <b>
+                        {selectedPayment.verified_by_name}
+                        {selectedPayment.verified_at ? ` (${String(selectedPayment.verified_at).replace('T', ' ').slice(0, 16)})` : ''}
+                      </b>
+                    </div>
+                  )}
+                  {selectedPayment.proof_url && (
+                    <div className="inv-kv no-print">
+                      <span>Proof</span>
+                      <a
+                        href={selectedPayment.proof_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: '#1f5c39', fontWeight: 700, textDecoration: 'underline' }}
+                      >
+                        View Proof
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1032,9 +1118,25 @@ export default function Payments() {
                 </div>
               </div>
 
+              {selectedPayment.verification_status === 'rejected' && selectedPayment.rejection_reason && (
+                <div className="inv-notes" style={{ color: '#a4442f' }}>
+                  <b>Rejection Reason:</b> {selectedPayment.rejection_reason}
+                  <br />
+                  <small>
+                    Rejected by: {selectedPayment.rejected_by_name || 'Admin'}
+                    {selectedPayment.rejected_at ? ` on ${String(selectedPayment.rejected_at).replace('T', ' ').slice(0, 16)}` : ''}
+                  </small>
+                </div>
+              )}
+
               {selectedPayment.reversal_reason && (
                 <div className="inv-notes" style={{ color: '#c2553f' }}>
                   <b>Reversal Reason:</b> {selectedPayment.reversal_reason}
+                  <br />
+                  <small>
+                    Reversed by: {selectedPayment.reversed_by_name || 'Admin'}
+                    {selectedPayment.reversed_at ? ` on ${String(selectedPayment.reversed_at).replace('T', ' ').slice(0, 16)}` : ''}
+                  </small>
                 </div>
               )}
             </div>
@@ -1056,6 +1158,43 @@ export default function Payments() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Reject Pending Payment Modal (Admin only) */}
+      <Modal
+        isOpen={Boolean(rejectingPayment)}
+        title={`Reject Pending Payment ${rejectingPayment?.receipt_number || ''}`}
+        subtitle="Rejecting keeps the transaction in history without changing the invoice balance."
+        onClose={() => !rejecting && setRejectingPayment(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRejectingPayment(null)} disabled={rejecting}>
+              Cancel
+            </Button>
+            <Button type="submit" form="reject-form" variant="primary" disabled={rejecting}>
+              {rejecting ? 'Rejecting...' : 'Confirm Reject'}
+            </Button>
+          </>
+        }
+      >
+        <form id="reject-form" onSubmit={handleReject} noValidate>
+          {rejectError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={rejectError} onClose={() => setRejectError('')} />
+            </div>
+          )}
+          <InputField
+            label="Rejection Reason *"
+            name="rejection_reason"
+            as="textarea"
+            placeholder="Explain why this pending submission is being rejected..."
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            required
+            fullWidth
+            disabled={rejecting}
+          />
+        </form>
       </Modal>
 
       {/* Controlled Reversal Modal (Admin only) */}

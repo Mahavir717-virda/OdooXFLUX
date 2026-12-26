@@ -48,6 +48,12 @@ export async function listWorkLogs(user) {
            w.photo_url,
            COALESCE(w.farmer_confirmed, FALSE) AS farmer_confirmed,
            w.completed_at,
+           i.id AS invoice_id,
+           i.invoice_number,
+           i.total_amount AS invoice_total,
+           i.paid_amount AS invoice_paid,
+           i.balance_amount AS invoice_balance,
+           i.status AS invoice_status,
            CASE
              WHEN w.completed_at IS NOT NULL THEN 'completed'
              WHEN w.id IS NOT NULL THEN 'in_progress'
@@ -57,6 +63,7 @@ export async function listWorkLogs(user) {
     LEFT JOIN booking_assignments ba
       ON ba.booking_id = b.id AND ba.status <> 'cancelled'
     LEFT JOIN work_logs w ON w.booking_id = b.id
+    LEFT JOIN invoices i ON i.booking_id = b.id AND i.status NOT IN ('cancelled', 'draft')
     LEFT JOIN equipment e ON e.id = ba.equipment_id
     LEFT JOIN operators o ON o.id = ba.operator_id
     LEFT JOIN users ou ON ou.id = o.user_id

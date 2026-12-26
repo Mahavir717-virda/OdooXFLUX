@@ -95,7 +95,61 @@ export async function receiptPdf(req, res, next) {
 export async function verify(req, res, next) {
   try {
     const d = await p.verifyPayment(req.params.id, req.user?.id || null, req.body?.notes || null);
-    return sendSuccess(res, 'UPI payment verified successfully', d);
+    return sendSuccess(res, 'Payment verified and invoice balance updated', d);
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function reject(req, res, next) {
+  try {
+    const d = await p.rejectPayment(req.params.id, req.body || {}, req.user?.id || null);
+    return sendSuccess(res, 'Pending payment rejected', d);
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function submit(req, res, next) {
+  try {
+    const b = req.body;
+    if (
+      !b.invoice_id ||
+      !Number.isFinite(Number(b.amount)) ||
+      Number(b.amount) <= 0 ||
+      !METHODS.has(b.payment_method)
+    ) {
+      return sendError(
+        res,
+        'invoice_id, positive amount, and cash or upi payment_method are required.',
+        400
+      );
+    }
+    if (b.payment_method === 'upi' && !b.transaction_id) {
+      return sendError(res, 'UPI submissions require transaction_id / UTR number.', 400);
+    }
+    const result = await p.submitPaymentCollection({
+      ...b,
+      user: req.user,
+    });
+    return sendSuccess(
+      res,
+      'Payment submitted for Admin verification. Invoice balance will update after verification.',
+      result,
+      201
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function mySubmissions(req, res, next) {
+  try {
+    return sendSuccess(
+      res,
+      'Submitted payments fetched successfully',
+      await p.listMySubmissions(req.user)
+    );
   } catch (e) {
     next(e);
   }
