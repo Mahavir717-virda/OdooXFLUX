@@ -17,14 +17,18 @@ ON CONFLICT (name) DO NOTHING;
 -- 2. Users
 INSERT INTO users (name, email, phone, password, role)
 VALUES
-    ('Admin User', 'admin@dhartiagri.com', '9000000001', '$2b$10$PLACEHOLDER_HASH_ADMIN', 'admin'),
-    ('Manager User', 'manager@dhartiagri.com', '9000000002', '$2b$10$PLACEHOLDER_HASH_MANAGER', 'manager'),
-    ('Ramesh Patel', 'ramesh@farmer.com', '9000000101', '$2b$10$PLACEHOLDER_HASH_FARMER1', 'farmer'),
-    ('Suresh Desai', 'suresh@farmer.com', '9000000102', '$2b$10$PLACEHOLDER_HASH_FARMER2', 'farmer'),
-    ('Mahesh Parmar', 'mahesh@farmer.com', '9000000103', '$2b$10$PLACEHOLDER_HASH_FARMER3', 'farmer'),
-    ('Vikram Singh', 'vikram@operator.com', '9000000201', '$2b$10$PLACEHOLDER_HASH_OP1', 'operator'),
-    ('Ajay Kumar', 'ajay@operator.com', '9000000202', '$2b$10$PLACEHOLDER_HASH_OP2', 'operator'),
-    ('Deepak Yadav', 'deepak@operator.com', '9000000203', '$2b$10$PLACEHOLDER_HASH_OP3', 'operator')
+    -- Demo/dev only password for admin@dhartiagri.com: Admin@123 (change before production)
+    ('Admin User', 'admin@dhartiagri.com', '9000000001', '$2b$10$k.DhQS7LGaMATKWirk3iKeegHdiWhK00j1FMRETRZ0X9R.6/huB3G', 'admin'),
+    -- Demo/dev only password for manager@dhartiagri.com: Manager@123 (change before production)
+    ('Manager User', 'manager@dhartiagri.com', '9000000002', '$2b$10$SMJIEb4bBq0fCoQLu2yNredN.SsXX5wFz3r0n2Jmg0MtZ1yK7nHyG', 'manager'),
+    -- Demo/dev only password for farmers: Farmer@123 (change before production)
+    ('Ramesh Patel', 'ramesh@farmer.com', '9000000101', '$2b$10$qXsOOqyt96p54.HKfsombOcwVnjJbv9xQ5X8Rr6jenmZsl8tQ5nzy', 'farmer'),
+    ('Suresh Desai', 'suresh@farmer.com', '9000000102', '$2b$10$f5.b1U67IgONHlHc6r7Kbu/yfwRIqchagTxQPwmd9MPB3FzAlf6Ym', 'farmer'),
+    ('Mahesh Parmar', 'mahesh@farmer.com', '9000000103', '$2b$10$4TxRd68RPK0NuF1fZD09ZeOQwWlfr8wCJiEJB1nsK0qeFp2Vp7OZi', 'farmer'),
+    -- Demo/dev only password for operators: Operator@123 (change before production)
+    ('Vikram Singh', 'vikram@operator.com', '9000000201', '$2b$10$nMHihaUMwLtyZqRuhtriPeKZoKaC3tNExlCLC3tXJLZjbVmINzr.C', 'operator'),
+    ('Ajay Kumar', 'ajay@operator.com', '9000000202', '$2b$10$zqtJ8CtO16w55cpTRJQVl..wNjCeK8bvNfQ3O.NXYOXv2xAmY4Ro6', 'operator'),
+    ('Deepak Yadav', 'deepak@operator.com', '9000000203', '$2b$10$zME8SD/fXoAmAShInWjNS.kjYNRzhPO.6qE4xZ5lSl3ngYoB7TOgq', 'operator')
 ON CONFLICT (email) DO NOTHING;
 
 -- 3. Farmer profiles: resolve user and village IDs by unique text values.

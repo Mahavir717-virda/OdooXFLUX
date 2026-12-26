@@ -81,6 +81,8 @@ export const equipmentApi = {
           ? Number(payload.meter_reading)
           : 0,
       status: String(payload.status || 'available').toLowerCase(),
+      code: payload.code || null,
+      model: payload.model || null,
     };
     return normalizeEquipment(unwrapData(await api.post(endpoints.equipment, body)));
   },
@@ -101,6 +103,8 @@ export const equipmentApi = {
         payload.meter_reading !== undefined && payload.meter_reading !== ''
           ? Number(payload.meter_reading)
           : undefined,
+      code: payload.code ?? null,
+      model: payload.model ?? null,
     };
     let updated = normalizeEquipment(
       unwrapData(await api.put(`${endpoints.equipment}/${id}`, body))
@@ -174,6 +178,8 @@ export const operatorsApi = {
       user_id: Number(userId),
       phone: payload.phone || undefined,
       status: String(payload.status || payload.availability_status || 'available').toLowerCase(),
+      license_number: payload.license_number || null,
+      skills: payload.skills || null,
     };
     return normalizeOperator(unwrapData(await api.post(endpoints.operators, body)));
   },
@@ -185,11 +191,17 @@ export const operatorsApi = {
       );
       return mockOperators.find((o) => String(o.id) === String(id));
     }
-    const status = String(
-      payload.status || payload.availability_status || 'available'
-    ).toLowerCase();
     return normalizeOperator(
-      unwrapData(await api.patch(`${endpoints.operators}/${id}/status`, { status }))
+      unwrapData(
+        await api.put(`${endpoints.operators}/${id}`, {
+          phone: payload.phone || undefined,
+          status: String(
+            payload.status || payload.availability_status || 'available'
+          ).toLowerCase(),
+          license_number: payload.license_number ?? null,
+          skills: payload.skills ?? null,
+        })
+      )
     );
   },
 };
@@ -349,6 +361,9 @@ export const sparePartsApi = {
       unit: payload.unit || 'pcs',
       quantity: Number(payload.quantity ?? 0),
       price: Number(payload.price ?? payload.unit_price ?? 0),
+      part_code: payload.part_code || null,
+      category: payload.category || null,
+      min_stock: Number(payload.min_stock ?? 0),
     };
     return normalizePart(unwrapData(await api.post(endpoints.spareParts, body)));
   },

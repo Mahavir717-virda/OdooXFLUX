@@ -14,7 +14,7 @@ export {
 
 export { authApi } from './authService';
 export { dashboardApi, getDashboardData } from './dashboardService';
-export { farmersApi, villagesApi, fieldsApi } from './farmerService';
+export { farmersApi, villagesApi, fieldsApi, groupsApi } from './farmerService';
 export {
   equipmentApi,
   operatorsApi,
@@ -34,4 +34,5 @@ export {
   paymentsApi,
   wagesApi,
   subsidiesApi,
+  emisApi,
 } from './financeService';

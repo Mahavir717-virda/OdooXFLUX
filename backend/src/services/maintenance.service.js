@@ -185,8 +185,18 @@ export async function affectedBookings(id) {
 
 export async function createPart(data) {
   const r = await pool.query(
-    'INSERT INTO spare_parts (name,quantity,unit,price) VALUES ($1,$2,$3,$4) RETURNING *',
-    [data.name, data.quantity ?? 0, data.unit, data.price]
+    `INSERT INTO spare_parts (name, quantity, unit, price, part_code, category, min_stock)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING *`,
+    [
+      data.name,
+      data.quantity ?? 0,
+      data.unit,
+      data.price,
+      data.part_code || null,
+      data.category || null,
+      data.min_stock ?? 0,
+    ]
   );
   return r.rows[0];
 }
@@ -209,10 +219,22 @@ export async function updatePart(id, data) {
        SET name = COALESCE($1, name),
            quantity = COALESCE($2, quantity),
            unit = COALESCE($3, unit),
-           price = COALESCE($4, price)
-       WHERE id = $5
+           price = COALESCE($4, price),
+           part_code = COALESCE($5, part_code),
+           category = COALESCE($6, category),
+           min_stock = COALESCE($7, min_stock)
+       WHERE id = $8
        RETURNING *`,
-      [data.name ?? null, data.quantity ?? null, data.unit ?? null, data.price ?? null, id]
+      [
+        data.name ?? null,
+        data.quantity ?? null,
+        data.unit ?? null,
+        data.price ?? null,
+        data.part_code ?? null,
+        data.category ?? null,
+        data.min_stock ?? null,
+        id,
+      ]
     );
     await c.query('COMMIT');
     return r.rows[0];

@@ -6,6 +6,7 @@ import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
+import FarmerGroupsPanel from '../components/FarmerGroupsPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { farmersApi, villagesApi } from '../services/api';
 
@@ -29,6 +30,7 @@ function getVillageId(v) {
 }
 
 export default function Farmers() {
+  const [activeTab, setActiveTab] = useState('farmers');
   const [farmers, setFarmers] = useState([]);
   const [villages, setVillages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -301,6 +303,26 @@ export default function Farmers() {
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadData} />}
 
+      <div className="tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'farmers' ? 'active' : ''}`}
+          onClick={() => setActiveTab('farmers')}
+        >
+          Farmers ({farmers.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'groups' ? 'active' : ''}`}
+          onClick={() => setActiveTab('groups')}
+        >
+          Farmer Groups
+        </button>
+      </div>
+
+      {activeTab === 'farmers' ? (
       <section className="card">
         <div className="card-header">
           <div className="filter-bar" style={{ width: '100%' }}>
@@ -336,6 +358,9 @@ export default function Farmers() {
           }
         />
       </section>
+      ) : (
+        <FarmerGroupsPanel farmers={farmers} villages={villages} />
+      )}
 
       <Modal
         isOpen={formOpen}

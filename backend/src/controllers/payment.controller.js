@@ -150,3 +150,34 @@ export async function updateSubsidy(req, res, next) {
     next(e);
   }
 }
+
+export async function emis(req, res, next) {
+  try {
+    return sendSuccess(res, 'EMIs fetched successfully', await p.listEmis(req.query));
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function createEmi(req, res, next) {
+  try {
+    const b = req.body;
+    if (!b.equipment_id || !Number.isFinite(Number(b.emi_amount)) || Number(b.emi_amount) <= 0 || !b.due_date) {
+      return sendError(res, 'equipment_id, positive emi_amount and due_date are required.', 400);
+    }
+    return sendSuccess(res, 'EMI created successfully', await p.createEmi(b), 201);
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function payEmi(req, res, next) {
+  try {
+    const d = await p.payEmi(req.params.id, req.body?.paid_date);
+    return d
+      ? sendSuccess(res, 'EMI marked paid', d)
+      : sendError(res, 'Pending EMI not found.', 404);
+  } catch (e) {
+    next(e);
+  }
+}

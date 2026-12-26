@@ -244,3 +244,27 @@ export const subsidiesApi = {
     );
   },
 };
+
+export const emisApi = {
+  list: async (params) => {
+    if (USE_MOCK_DATA) return [];
+    return unwrapList(await api.get(`${endpoints.payments}/emis`, { params }));
+  },
+  create: async (payload) => {
+    return unwrapData(
+      await api.post(`${endpoints.payments}/emis`, {
+        equipment_id: Number(payload.equipment_id),
+        lender_name: payload.lender_name || null,
+        emi_amount: Number(payload.emi_amount),
+        due_date: payload.due_date,
+      })
+    );
+  },
+  pay: async (id, paid_date) => {
+    return unwrapData(
+      await api.put(`${endpoints.payments}/emis/${id}/pay`, {
+        paid_date: paid_date || undefined,
+      })
+    );
+  },
+};

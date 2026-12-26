@@ -1,11 +1,52 @@
+import fs from 'fs';
+import path from 'path';
 import * as work from '../services/work.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+
+const MIME_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
 
 const nonNegative = (v) =>
   v === undefined || v === null || (Number.isFinite(Number(v)) && Number(v) >= 0);
 
+async function checkWorkAccess(req, res, bookingId, { requireActiveOperator = false } = {}) {
+  if (!req.user?.id || !req.user?.role) {
+    sendError(res, 'Authentication required.', 401);
+    return false;
+  }
+  if (req.user.role === 'admin' || req.user.role === 'manager') {
+    return true;
+  }
+  if (req.user.role === 'farmer') {
+    if (!(await work.farmerOwnsBooking(bookingId, req.user.id))) {
+      sendError(res, 'Access denied. You can only access work for your own bookings.', 403);
+      return false;
+    }
+    return true;
+  }
+  if (req.user.role === 'operator') {
+    const allowed = requireActiveOperator
+      ? await work.operatorHasActiveAssignment(bookingId, req.user.id)
+      : await work.operatorAssignedToBooking(bookingId, req.user.id);
+    if (!allowed) {
+      sendError(res, 'Access denied. You can only access work assigned to you.', 403);
+      return false;
+    }
+    return true;
+  }
+  sendError(res, 'Access denied. Insufficient permissions.', 403);
+  return false;
+}
+
 export async function list(req, res, next) {
   try {
+    if (!req.user?.id || !req.user?.role) {
+      return sendError(res, 'Authentication required.', 401);
+    }
     return sendSuccess(
       res,
       'Work tracking records fetched successfully',
@@ -77,6 +118,7 @@ export async function complete(req, res, next) {
 
 export async function details(req, res, next) {
   try {
+    if (!(await checkWorkAccess(req, res, req.params.bookingId))) return;
     const d = await work.getWorkLog(req.params.bookingId);
     return d
       ? sendSuccess(res, 'Work log fetched successfully', d)
@@ -86,13 +128,42 @@ export async function details(req, res, next) {
   }
 }
 
+export async function uploadPhoto(req, res, next) {
+  try {
+    const bookingId = req.params.bookingId;
+    if (!(await checkWorkAccess(req, res, bookingId, { requireActiveOperator: true }))) {
+      return;
+    }
+    const { data_url } = req.body;
+    const match = typeof data_url === 'string' && data_url.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/);
+    if (!match) {
+      return sendError(res, 'Provide a valid base64 image data_url (jpeg, png, or webp).', 400);
+    }
+    const ext = MIME_EXT[match[1]];
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length > 5 * 1024 * 1024) {
+      return sendError(res, 'Image size must be 5 MB or smaller.', 400);
+    }
+    const uploadsDir = path.resolve('uploads');
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    const fileName = `work-${bookingId}-${Date.now()}.${ext}`;
+    fs.writeFileSync(path.join(uploadsDir, fileName), buffer);
+    const photo_url = `/uploads/${fileName}`;
+    return sendSuccess(res, 'Photo uploaded successfully', { photo_url }, 201);
+  } catch (e) {
+    next(e);
+  }
+}
+
 export async function confirm(req, res, next) {
   try {
-    if (
-      req.user.role === 'farmer' &&
-      !(await work.farmerOwnsBooking(req.params.bookingId, req.user.id))
-    )
-      return sendError(res, 'You can only confirm your own booking.', 403);
+    if (!req.user?.id || !req.user?.role) {
+      return sendError(res, 'Authentication required.', 401);
+    }
+    if (req.user.role === 'operator') {
+      return sendError(res, 'Access denied. Operators cannot confirm work.', 403);
+    }
+    if (!(await checkWorkAccess(req, res, req.params.bookingId))) return;
     const d = await work.confirmWork(req.params.bookingId);
     return d
       ? sendSuccess(res, 'Completed work confirmed successfully', d)

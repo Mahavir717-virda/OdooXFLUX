@@ -53,7 +53,7 @@ export const farmersApi = {
       if (!userId) {
         throw { message: 'Could not determine created user ID for farmer profile.' };
       }
-      // registerUser already creates a farmer row for role='farmer'; update it with village/address.
+      // registerUser already creates a farmer row for role='farmer'; update it with profile details.
       const farmerList = unwrapList(await api.get(endpoints.farmers));
       const createdRow = farmerList.find((f) => String(f.user_id) === String(userId));
       if (createdRow) {
@@ -61,6 +61,11 @@ export const farmersApi = {
           await api.put(`${endpoints.farmers}/${createdRow.id}`, {
             village_id: payload.village_id ? Number(payload.village_id) : null,
             address: payload.address || null,
+            land_area:
+              payload.land_area !== undefined && payload.land_area !== ''
+                ? Number(payload.land_area)
+                : null,
+            status: payload.status ? String(payload.status).toLowerCase() : 'active',
           })
         );
       }
@@ -71,6 +76,11 @@ export const farmersApi = {
         user_id: Number(userId),
         village_id: payload.village_id ? Number(payload.village_id) : null,
         address: payload.address || null,
+        land_area:
+          payload.land_area !== undefined && payload.land_area !== ''
+            ? Number(payload.land_area)
+            : null,
+        status: payload.status ? String(payload.status).toLowerCase() : 'active',
       })
     );
   },
@@ -89,6 +99,11 @@ export const farmersApi = {
       await api.put(`${endpoints.farmers}/${id}`, {
         village_id: payload.village_id ? Number(payload.village_id) : null,
         address: payload.address || null,
+        land_area:
+          payload.land_area !== undefined && payload.land_area !== ''
+            ? Number(payload.land_area)
+            : null,
+        status: payload.status ? String(payload.status).toLowerCase() : undefined,
       })
     );
   },
@@ -135,6 +150,12 @@ export const villagesApi = {
       await api.post(endpoints.villages, {
         name: payload.name,
         district: payload.district || null,
+        taluka: payload.taluka || null,
+        pincode: payload.pincode || null,
+        distance_km:
+          payload.distance_km !== undefined && payload.distance_km !== ''
+            ? Number(payload.distance_km)
+            : null,
       })
     );
   },
@@ -150,6 +171,12 @@ export const villagesApi = {
       await api.put(`${endpoints.villages}/${id}`, {
         name: payload.name,
         district: payload.district || null,
+        taluka: payload.taluka || null,
+        pincode: payload.pincode || null,
+        distance_km:
+          payload.distance_km !== undefined && payload.distance_km !== ''
+            ? Number(payload.distance_km)
+            : null,
       })
     );
   },
@@ -160,7 +187,65 @@ export const fieldsApi = {
     if (USE_MOCK_DATA) {
       return fieldsMockData.filter((fld) => String(fld.farmer_id) === String(farmerId));
     }
-    // Backend does not expose /api/v1/fields; returning [] avoids noisy 404 errors.
-    return [];
+    return unwrapList(
+      await api.get(endpoints.fields, {
+        params: farmerId ? { farmer_id: farmerId } : undefined,
+      })
+    );
   },
+
+  create: async (payload) => {
+    return unwrapData(
+      await api.post(endpoints.fields, {
+        farmer_id: Number(payload.farmer_id),
+        village_id: payload.village_id ? Number(payload.village_id) : null,
+        name: payload.name,
+        area_acres: payload.area_acres ? Number(payload.area_acres) : undefined,
+        area_bigha: payload.area_bigha ? Number(payload.area_bigha) : undefined,
+        bigha_to_acres_factor: payload.bigha_to_acres_factor
+          ? Number(payload.bigha_to_acres_factor)
+          : undefined,
+      })
+    );
+  },
+
+  remove: async (id) => {
+    return unwrapData(await api.delete(`${endpoints.fields}/${id}`));
+  },
+};
+
+export const groupsApi = {
+  list: async () => unwrapList(await api.get(endpoints.groups)),
+  create: async (payload) =>
+    unwrapData(
+      await api.post(endpoints.groups, {
+        name: payload.name,
+        village_id: payload.village_id ? Number(payload.village_id) : null,
+      })
+    ),
+  update: async (id, payload) =>
+    unwrapData(
+      await api.put(`${endpoints.groups}/${id}`, {
+        name: payload.name,
+        village_id: payload.village_id ? Number(payload.village_id) : null,
+      })
+    ),
+  remove: async (id) => unwrapData(await api.delete(`${endpoints.groups}/${id}`)),
+  addMember: async (groupId, farmerId) =>
+    unwrapData(
+      await api.post(`${endpoints.groups}/${groupId}/members`, {
+        farmer_id: Number(farmerId),
+      })
+    ),
+  removeMember: async (groupId, farmerId) =>
+    unwrapData(await api.delete(`${endpoints.groups}/${groupId}/members/${farmerId}`)),
+  upsertRate: async (groupId, { equipment_type, special_rate }) =>
+    unwrapData(
+      await api.put(`${endpoints.groups}/${groupId}/rates`, {
+        equipment_type: String(equipment_type).toLowerCase(),
+        special_rate: Number(special_rate),
+      })
+    ),
+  removeRate: async (groupId, overrideId) =>
+    unwrapData(await api.delete(`${endpoints.groups}/${groupId}/rates/${overrideId}`)),
 };

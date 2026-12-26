@@ -8,11 +8,11 @@ import { sendSuccess, sendError } from '../utils/response.js';
 
 export async function create(req, res, next) {
   try {
-    const { name, district } = req.body;
+    const { name, district, taluka, pincode, distance_km } = req.body;
     if (!name) {
       return sendError(res, 'Village name is required.', 400);
     }
-    const village = await createVillage({ name, district });
+    const village = await createVillage({ name, district, taluka, pincode, distance_km });
     return sendSuccess(res, 'Village created successfully', village, 201);
   } catch (err) {
     next(err);
@@ -31,8 +31,8 @@ export async function list(req, res, next) {
 export async function update(req, res, next) {
   try {
     const { id } = req.params;
-    const { name, district } = req.body;
-    const village = await updateVillage(id, { name, district });
+    const { name, district, taluka, pincode, distance_km } = req.body;
+    const village = await updateVillage(id, { name, district, taluka, pincode, distance_km });
 
     if (!village) {
       return sendError(res, 'Village not found.', 404);

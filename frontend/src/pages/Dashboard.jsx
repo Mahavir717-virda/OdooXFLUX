@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import {
   CalendarDays,
   CreditCard,
+  Download,
   FileText,
   IndianRupee,
   RefreshCw,
+  Share2,
   Timer,
   Tractor,
   Wrench,
@@ -17,7 +19,7 @@ import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Loading from '../components/Loading';
 import StatusBadge from '../components/StatusBadge';
-import { EmptyState, ErrorBanner } from '../components/StateMessage';
+import { EmptyState, ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
 import { dashboardApi } from '../services/api';
@@ -128,6 +130,7 @@ export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(isAuthorized);
   const [error, setError] = useState('');
+  const [shareMsg, setShareMsg] = useState('');
 
   const buildParams = useCallback(() => {
     const params = {};
@@ -294,6 +297,51 @@ export default function Dashboard() {
     ? data.subsidy_claims
     : [];
 
+  const idleMachines = Array.isArray(data?.machine_idle_time) ? data.machine_idle_time : [];
+  const upcomingMaint = Array.isArray(data?.upcoming_maintenance) ? data.upcoming_maintenance : [];
+
+  const exportCsv = () => {
+    const rows = [
+      ['Metric', 'Value'],
+      ['Period', `${data?.period?.from_date || ''} to ${data?.period?.to_date || ''}`],
+      ['Income Today', summary.income_today ?? 0],
+      ['Income This Week', summary.income_this_week ?? 0],
+      ['Income This Season', summary.income_this_season ?? 0],
+      ['Outstanding Dues', summary.outstanding_dues ?? 0],
+      ['Fuel Expenses', expenses.fuel_expenses ?? 0],
+      ['Maintenance Expenses', expenses.maintenance_expenses ?? 0],
+      ['Operator Wages', expenses.operator_wages ?? 0],
+      [],
+      ['Machine', 'Income'],
+      ...incomeByMachine.map((m) => [m.equipment_name, m.income]),
+      [],
+      ['Village', 'Outstanding Dues'],
+      ...villageDues.map((v) => [v.village_name, v.outstanding_amount]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dharti-report-${data?.period?.from_date || 'all'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const shareSummary = async () => {
+    const text = `Dharti Agri Rentals Report (${data?.period?.from_date || ''} to ${data?.period?.to_date || ''})\nIncome Today: ${money(summary.income_today)}\nIncome This Week: ${money(summary.income_this_week)}\nIncome This Season: ${money(summary.income_this_season)}\nOutstanding Dues: ${money(summary.outstanding_dues)}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Dharti Agri Report', text });
+      } else {
+        await navigator.clipboard.writeText(text);
+        setShareMsg('Dashboard summary copied to clipboard.');
+      }
+    } catch {
+      // User cancelled share dialog
+    }
+  };
+
   return (
     <div className="page">
       <PageHeader
@@ -326,10 +374,17 @@ export default function Dashboard() {
             <Button variant="outline" icon={RefreshCw} onClick={loadDashboard} disabled={loading}>
               Refresh
             </Button>
+            <Button variant="outline" icon={Download} onClick={exportCsv} disabled={loading || !data}>
+              Export CSV
+            </Button>
+            <Button variant="outline" icon={Share2} onClick={shareSummary} disabled={loading || !data}>
+              Share
+            </Button>
           </div>
         }
       />
 
+      {shareMsg && <SuccessBanner message={shareMsg} onClose={() => setShareMsg('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadDashboard} />}
 
       {loading ? (
@@ -480,6 +535,46 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
+            </section>
+          </div>
+
+          <div className="grid-2">
+            <section className="card">
+              <div className="card-header">
+                <h3 className="card-title">Machine Idle Time</h3>
+              </div>
+              <DataTable
+                columns={[
+                  { key: 'name', label: 'Machine' },
+                  {
+                    key: 'idle_hours_available',
+                    label: 'Idle Hours',
+                    render: (r) => `${Number(r.idle_hours_available ?? 0).toFixed(1)} hrs`,
+                  },
+                ]}
+                rows={idleMachines}
+                emptyTitle="No idle machine data"
+              />
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h3 className="card-title">Upcoming Maintenance</h3>
+              </div>
+              <DataTable
+                columns={[
+                  { key: 'equipment_name', label: 'Machine' },
+                  { key: 'meter_reading', label: 'Current Hrs' },
+                  { key: 'next_service_hours', label: 'Next Service Hrs' },
+                  {
+                    key: 'hours_until_service',
+                    label: 'Due In',
+                    render: (r) => `${Number(r.hours_until_service ?? 0).toFixed(1)} hrs`,
+                  },
+                ]}
+                rows={upcomingMaint}
+                emptyTitle="No upcoming maintenance scheduled"
+              />
             </section>
           </div>
 

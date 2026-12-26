@@ -16,25 +16,135 @@ const bookingSelect = `
   JOIN users u ON u.id = f.user_id
   LEFT JOIN villages v ON v.id = b.village_id`;
 
+const EQUIPMENT_HI = {
+  tractor: 'ट्रैक्टर',
+  seed_drill: 'सीड ड्रिल',
+  combine_harvester: 'कंबाइन हार्वेस्टर',
+  straw_reaper: 'स्ट्रॉ रीपर',
+  rotavator: 'रोटावेटर',
+  sprayer: 'स्प्रेयर',
+  water_pump: 'वॉटर पंप',
+};
+
+const CROP_HI = {
+  soybean: 'सोयाबीन',
+  wheat: 'गेहूं',
+};
+
+function formatLocalDate(val) {
+  if (!val) return '-';
+  if (val instanceof Date) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return String(val).slice(0, 10);
+}
+
+export function buildHindiConfirmation(booking, farmerName, villageName) {
+  const equip = EQUIPMENT_HI[booking.equipment_type] || booking.equipment_type;
+  const crop = CROP_HI[String(booking.crop || '').toLowerCase()] || booking.crop || '-';
+  const date = formatLocalDate(booking.requested_date);
+  const area = booking.area_acres != null ? `${booking.area_acres} एकड़` : '-';
+  return `नमस्ते ${farmerName || 'किसान भाई'}, आपकी ${equip} बुकिंग (#${booking.id}) तारीख ${date} (${area}, फसल: ${crop}) के लिए दर्ज हो गई है। गांव: ${villageName || '-'}।`;
+}
+
+async function attachConfirmationMessage(client, booking) {
+  const meta = (
+    await client.query(
+      `SELECT u.name AS farmer_name, v.name AS village_name
+       FROM farmers f
+       JOIN users u ON u.id = f.user_id
+       LEFT JOIN villages v ON v.id = $2
+       WHERE f.id = $1`,
+      [booking.farmer_id, booking.village_id || null]
+    )
+  ).rows[0];
+  const msg = buildHindiConfirmation(booking, meta?.farmer_name, meta?.village_name);
+  const updated = (
+    await client.query(
+      'UPDATE bookings SET confirmation_message_hi = $1 WHERE id = $2 RETURNING *',
+      [msg, booking.id]
+    )
+  ).rows[0];
+  return updated;
+}
+
 export async function createBooking(data) {
-  const result = await pool.query(
-    `INSERT INTO bookings
-      (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, request_source, notes, voice_note_url)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-     RETURNING *`,
-    [
-      data.farmer_id,
-      data.village_id || null,
-      data.area_acres ?? null,
-      data.equipment_type,
-      data.crop,
-      data.requested_date,
-      data.request_source,
-      data.notes || null,
-      data.voice_note_url || null,
-    ]
-  );
-  return result.rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `INSERT INTO bookings
+        (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, request_source, notes, voice_note_url, parent_booking_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       RETURNING *`,
+      [
+        data.farmer_id,
+        data.village_id || null,
+        data.area_acres ?? null,
+        data.equipment_type,
+        data.crop,
+        data.requested_date,
+        data.request_source,
+        data.notes || null,
+        data.voice_note_url || null,
+        data.parent_booking_id || null,
+      ]
+    );
+    const booking = await attachConfirmationMessage(client, result.rows[0]);
+    await client.query('COMMIT');
+    return booking;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+export async function createBulkBookings({
+  farmer_ids,
+  village_id,
+  equipment_type,
+  crop,
+  requested_date,
+  request_source,
+  area_acres,
+  notes,
+}) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const created = [];
+    for (const farmerId of farmer_ids) {
+      const result = await client.query(
+        `INSERT INTO bookings
+          (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, request_source, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         RETURNING *`,
+        [
+          farmerId,
+          village_id || null,
+          area_acres ?? null,
+          equipment_type,
+          crop || null,
+          requested_date,
+          request_source || 'walk_in',
+          notes || null,
+        ]
+      );
+      created.push(await attachConfirmationMessage(client, result.rows[0]));
+    }
+    await client.query('COMMIT');
+    return created;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 export async function listBookings(filters = {}) {
@@ -162,6 +272,38 @@ export async function cancelBooking(id) {
   } finally {
     client.release();
   }
+}
+
+export async function farmerOwnsProfile(farmerId, userId) {
+  const result = await pool.query(
+    'SELECT 1 FROM farmers WHERE id = $1 AND user_id = $2',
+    [farmerId, userId]
+  );
+  return Boolean(result.rows[0]);
+}
+
+export async function farmerOwnsBooking(bookingId, userId) {
+  const result = await pool.query(
+    `SELECT 1
+     FROM bookings b
+     JOIN farmers f ON f.id = b.farmer_id
+     WHERE b.id = $1 AND f.user_id = $2`,
+    [bookingId, userId]
+  );
+  return Boolean(result.rows[0]);
+}
+
+export async function operatorAssignedToBooking(bookingId, userId) {
+  const result = await pool.query(
+    `SELECT 1
+     FROM booking_assignments ba
+     JOIN operators o ON o.id = ba.operator_id
+     WHERE ba.booking_id = $1
+       AND o.user_id = $2
+       AND ba.status <> 'cancelled'`,
+    [bookingId, userId]
+  );
+  return Boolean(result.rows[0]);
 }
 
 export async function getPendingBookings() {

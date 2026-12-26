@@ -9,6 +9,7 @@ router.use(authMiddleware);
 
 router.get('/pending', allowRoles('admin', 'manager', 'operator'), controller.pending);
 router.get('/', allowRoles('admin', 'manager', 'operator', 'farmer'), controller.list);
+router.post('/bulk', allowRoles('admin', 'manager'), controller.createBulk);
 router.post('/', allowRoles('admin', 'manager', 'farmer'), controller.create);
 router.get('/:id', allowRoles('admin', 'manager', 'operator', 'farmer'), controller.getById);
 router.put('/:id', allowRoles('admin', 'manager', 'farmer'), controller.update);

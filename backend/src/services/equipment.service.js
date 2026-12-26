@@ -7,10 +7,12 @@ export async function createEquipment({
   rental_unit,
   meter_reading,
   status,
+  code,
+  model,
 }) {
   const result = await pool.query(
-    `INSERT INTO equipment (name, equipment_type, rental_rate, rental_unit, meter_reading, status)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO equipment (name, equipment_type, rental_rate, rental_unit, meter_reading, status, code, model)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
     [
       name,
@@ -19,6 +21,8 @@ export async function createEquipment({
       rental_unit,
       meter_reading ?? 0,
       status || 'available',
+      code || null,
+      model || null,
     ]
   );
   return result.rows[0];
@@ -58,8 +62,10 @@ export async function updateEquipment(id, fields) {
          equipment_type = COALESCE($2, equipment_type),
          rental_rate = COALESCE($3, rental_rate),
          rental_unit = COALESCE($4, rental_unit),
-         meter_reading = COALESCE($5, meter_reading)
-     WHERE id = $6
+         meter_reading = COALESCE($5, meter_reading),
+         code = COALESCE($6, code),
+         model = COALESCE($7, model)
+     WHERE id = $8
      RETURNING *`,
     [
       fields.name || null,
@@ -67,6 +73,8 @@ export async function updateEquipment(id, fields) {
       fields.rental_rate ?? null,
       fields.rental_unit || null,
       fields.meter_reading ?? null,
+      fields.code ?? null,
+      fields.model ?? null,
       id,
     ]
   );

@@ -225,3 +225,37 @@ export async function updateSubsidy(id, { status, claimed_amount, claim_date }) 
   );
   return r.rows[0] || null;
 }
+
+export async function listEmis({ status, equipment_id } = {}) {
+  const r = await pool.query(
+    `SELECT em.*, e.name AS equipment_name
+     FROM tractor_emis em
+     JOIN equipment e ON e.id = em.equipment_id
+     WHERE ($1::text IS NULL OR em.status = $1)
+       AND ($2::int IS NULL OR em.equipment_id = $2)
+     ORDER BY em.due_date ASC, em.id DESC`,
+    [status || null, equipment_id || null]
+  );
+  return r.rows;
+}
+
+export async function createEmi({ equipment_id, lender_name, emi_amount, due_date }) {
+  const r = await pool.query(
+    `INSERT INTO tractor_emis (equipment_id, lender_name, emi_amount, due_date, status)
+     VALUES ($1, $2, $3, $4, 'pending')
+     RETURNING *`,
+    [equipment_id, lender_name || null, emi_amount, due_date]
+  );
+  return r.rows[0];
+}
+
+export async function payEmi(id, paid_date) {
+  const r = await pool.query(
+    `UPDATE tractor_emis
+     SET status = 'paid', paid_date = COALESCE($1, CURRENT_DATE)
+     WHERE id = $2 AND status = 'pending'
+     RETURNING *`,
+    [paid_date || null, id]
+  );
+  return r.rows[0] || null;
+}

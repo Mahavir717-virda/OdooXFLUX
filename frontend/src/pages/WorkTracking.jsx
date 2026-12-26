@@ -16,7 +16,7 @@ import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
-import { workTrackingApi } from '../services/api';
+import { API_BASE_URL, workTrackingApi } from '../services/api';
 
 function getId(item) {
   return item?.booking_id ?? item?.id ?? item?._id;
@@ -169,8 +169,13 @@ export default function WorkTracking() {
         actual_area_acres: Number(completeForm.actual_area_acres),
         photo_url: completeForm.photo_url.trim() || undefined,
         notes: completeForm.notes.trim() || undefined,
+      }).then((res) => {
+        setSuccess(
+          res?.follow_up_booking
+            ? `Work completed. Straw reaper follow-up booking #${res.follow_up_booking.id} created automatically.`
+            : 'Work completion submitted successfully.'
+        );
       });
-      setSuccess('Work completion submitted successfully.');
       setCompletingJob(null);
       await loadJobs();
     } catch (err) {
@@ -557,18 +562,38 @@ export default function WorkTracking() {
               required
               disabled={completing}
             />
-            <InputField
-              label="Completed Field Photo URL (Optional)"
-              name="photo_url"
-              type="url"
-              value={completeForm.photo_url}
-              onChange={(e) =>
-                setCompleteForm((p) => ({ ...p, photo_url: e.target.value }))
-              }
-              placeholder="https://... (hosted image URL)"
-              helperText="Backend stores a photo URL string (file upload middleware is not enabled)."
-              disabled={completing}
-            />
+            <div className="form-field">
+              <label className="form-label" htmlFor="work-photo-file">
+                Upload Completed Field Photo
+              </label>
+              <input
+                id="work-photo-file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="form-input"
+                disabled={completing}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = async () => {
+                    try {
+                      const uploaded = await workTrackingApi.uploadPhoto(
+                        getId(completingJob),
+                        reader.result
+                      );
+                      setCompleteForm((p) => ({ ...p, photo_url: uploaded.photo_url }));
+                    } catch (err) {
+                      setCompleteError(err?.message || 'Photo upload failed.');
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }}
+              />
+              {completeForm.photo_url && (
+                <span className="form-helper">Uploaded: {completeForm.photo_url}</span>
+              )}
+            </div>
             <InputField
               label="Work Notes (Optional)"
               name="notes"
@@ -661,7 +686,11 @@ export default function WorkTracking() {
                 <div className="detail-item detail-item-full">
                   <span className="detail-label">Completed Field Photo</span>
                   <a
-                    href={confirmingJob.photo_url}
+                    href={
+                      confirmingJob.photo_url.startsWith('/')
+                        ? `${API_BASE_URL.replace(/\/api\/v1\/?$/, '')}${confirmingJob.photo_url}`
+                        : confirmingJob.photo_url
+                    }
                     target="_blank"
                     rel="noreferrer"
                     style={{ color: 'var(--color-primary)', textDecoration: 'underline' }}

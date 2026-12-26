@@ -20,7 +20,9 @@ function money(val) {
 }
 
 export default function Billing() {
+  const [activeTab, setActiveTab] = useState('invoices');
   const [invoices, setInvoices] = useState([]);
+  const [reminders, setReminders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -43,8 +45,12 @@ export default function Billing() {
     setLoading(true);
     setError('');
     try {
-      const list = await billingApi.list();
+      const [list, remList] = await Promise.all([
+        billingApi.list(),
+        billingApi.getReminders().catch(() => []),
+      ]);
       setInvoices(list);
+      setReminders(remList);
     } catch (err) {
       setError(err?.message || 'Failed to load invoices.');
       setInvoices([]);
@@ -55,10 +61,11 @@ export default function Billing() {
 
   useEffect(() => {
     let active = true;
-    billingApi
-      .list()
-      .then((list) => {
-        if (active) setInvoices(list);
+    Promise.all([billingApi.list(), billingApi.getReminders().catch(() => [])])
+      .then(([list, remList]) => {
+        if (!active) return;
+        setInvoices(list);
+        setReminders(remList);
       })
       .catch((err) => {
         if (!active) return;
@@ -235,6 +242,26 @@ export default function Billing() {
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadInvoices} />}
 
+      <div className="tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
+          onClick={() => setActiveTab('invoices')}
+        >
+          Invoices ({invoices.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'reminders' ? 'active' : ''}`}
+          onClick={() => setActiveTab('reminders')}
+        >
+          Payment Reminders ({reminders.length})
+        </button>
+      </div>
+
+      {activeTab === 'invoices' ? (
       <section className="card">
         <div className="card-header">
           <div className="filter-bar" style={{ width: '100%' }}>
@@ -264,6 +291,38 @@ export default function Billing() {
           emptyDescription="Generated invoices from completed jobs and tool rentals will appear here."
         />
       </section>
+      ) : (
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Pending Payment Reminders</h3>
+            <p className="card-subtitle">Unpaid and partially paid invoices ordered by due date</p>
+          </div>
+        </div>
+        <DataTable
+          columns={[
+            { key: 'id', label: 'Invoice #', render: (r) => `#${r.id}` },
+            { key: 'farmer_name', label: 'Farmer', render: (r) => r.farmer_name || '—' },
+            { key: 'phone', label: 'Phone', render: (r) => r.phone || '—' },
+            {
+              key: 'due_date',
+              label: 'Due Date',
+              render: (r) => (r.due_date ? String(r.due_date).slice(0, 10) : '—'),
+            },
+            {
+              key: 'balance_amount',
+              label: 'Balance Due',
+              render: (r) => money(r.balance_amount),
+            },
+          ]}
+          rows={reminders}
+          loading={loading}
+          emptyIcon={FileText}
+          emptyTitle="No pending reminders"
+          emptyDescription="All invoices are fully paid."
+        />
+      </section>
+      )}
 
       <Modal
         isOpen={Boolean(selectedInvoice)}

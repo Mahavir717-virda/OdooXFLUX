@@ -118,6 +118,8 @@ export const endpoints = {
   },
   dashboard: '/reports/dashboard',
   farmers: '/farmers',
+  groups: '/groups',
+  fields: '/fields',
   villages: '/villages',
   equipment: '/equipment',
   operators: '/operators',

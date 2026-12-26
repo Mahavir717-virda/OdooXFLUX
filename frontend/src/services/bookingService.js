@@ -135,6 +135,23 @@ export const bookingsApi = {
     return normalizeBooking(unwrapData(await api.post(endpoints.bookings, body)));
   },
 
+  createBulk: async (payload) => {
+    const body = {
+      farmer_ids: payload.farmer_ids.map(Number),
+      village_id: payload.village_id ? Number(payload.village_id) : null,
+      area_acres:
+        payload.area_acres !== undefined && payload.area_acres !== ''
+          ? Number(payload.area_acres)
+          : undefined,
+      equipment_type: String(payload.equipment_type).toLowerCase(),
+      crop: payload.crop ? String(payload.crop).toLowerCase() : undefined,
+      requested_date: payload.requested_date,
+      request_source: String(payload.request_source || 'walk_in').toLowerCase(),
+      notes: payload.notes || null,
+    };
+    return unwrapList(await api.post(`${endpoints.bookings}/bulk`, body));
+  },
+
   update: async (id, payload) => {
     if (USE_MOCK_DATA) {
       mockBookings = mockBookings.map((b) =>
@@ -176,6 +193,17 @@ export const bookingsApi = {
     // Backend uses POST /api/v1/bookings/:id/cancel
     return normalizeBooking(
       unwrapData(await api.post(`${endpoints.bookings}/${id}/cancel`, payload || {}))
+    );
+  },
+
+  setPriority: async (id, { priority_approved, priority_reason }) => {
+    return normalizeBooking(
+      unwrapData(
+        await api.put(`${endpoints.bookings}/${id}/priority`, {
+          priority_approved: Boolean(priority_approved),
+          priority_reason: priority_reason || null,
+        })
+      )
     );
   },
 };
@@ -393,6 +421,14 @@ export const workTrackingApi = {
     });
     return normalizeWorkRow(
       unwrapData(await api.post(`${endpoints.workTracking}/${bookingId}/complete`))
+    );
+  },
+
+  uploadPhoto: async (bookingId, dataUrl) => {
+    return unwrapData(
+      await api.post(`${endpoints.workTracking}/${bookingId}/photo`, {
+        data_url: dataUrl,
+      })
     );
   },
 

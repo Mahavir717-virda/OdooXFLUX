@@ -1,3 +1,4 @@
+import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import pool from './config/db.js';
@@ -7,8 +8,10 @@ import { notFoundHandler, errorHandler } from './middleware/error.middleware.js'
 import authRoutes from './routes/auth.routes.js';
 import villageRoutes from './routes/village.routes.js';
 import farmerRoutes from './routes/farmer.routes.js';
+import fieldRoutes from './routes/field.routes.js';
 import operatorRoutes from './routes/operator.routes.js';
 import equipmentRoutes from './routes/equipment.routes.js';
+import groupRoutes from './routes/group.routes.js';
 import bookingRoutes from './routes/booking.routes.js';
 import schedulingRoutes from './routes/scheduling.routes.js';
 import workRoutes from './routes/work.routes.js';
@@ -21,9 +24,41 @@ import reportRoutes from './routes/report.routes.js';
 
 const app = express();
 
+// Environment-based CORS configuration
+const DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+];
+const envOrigins = [
+  ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',') : []),
+  ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+]
+  .map((o) => o.trim())
+  .filter(Boolean);
+const allowedOrigins =
+  process.env.NODE_ENV === 'production'
+    ? new Set(envOrigins)
+    : new Set([...DEV_ORIGINS, ...envOrigins]);
+
 // Global middleware
-app.use(cors());
-app.use(express.json());
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow non-browser requests (no Origin header) and explicitly allowed origins.
+      if (!origin || allowedOrigins.has(origin)) {
+        return callback(null, true);
+      }
+      const corsErr = new Error(`Origin ${origin} is not allowed by CORS.`);
+      corsErr.statusCode = 403;
+      return callback(corsErr);
+    },
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '10mb' }));
+app.use('/uploads', express.static(path.resolve('uploads')));
 
 // Health check endpoint
 app.get('/api/v1/health', function (req, res) {
@@ -50,6 +85,8 @@ app.get('/api/v1/health/db', async function (req, res, next) {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/villages', villageRoutes);
 app.use('/api/v1/farmers', farmerRoutes);
+app.use('/api/v1/fields', fieldRoutes);
+app.use('/api/v1/groups', groupRoutes);
 app.use('/api/v1/operators', operatorRoutes);
 app.use('/api/v1/equipment', equipmentRoutes);
 app.use('/api/v1/bookings', bookingRoutes);

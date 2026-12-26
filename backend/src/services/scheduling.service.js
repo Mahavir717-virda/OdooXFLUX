@@ -9,15 +9,76 @@ function conflictError(message) {
 }
 
 async function travelMinutes(client, fromVillageId, toVillageId) {
-  if (!fromVillageId || !toVillageId || Number(fromVillageId) === Number(toVillageId))
-    return 0;
+  if (!fromVillageId || !toVillageId) return 0;
+  if (Number(fromVillageId) === Number(toVillageId)) return 0;
   const result = await client.query(
     'SELECT travel_minutes FROM village_travel_times WHERE from_village_id = $1 AND to_village_id = $2',
     [fromVillageId, toVillageId]
   );
   if (!result.rows[0])
-    throw conflictError('Travel time is not configured for the selected villages.');
+    throw conflictError(
+      `Travel time is not configured between village ${fromVillageId} and village ${toVillageId}.`
+    );
   return result.rows[0].travel_minutes;
+}
+
+async function checkAdjacentTravel(
+  client,
+  column,
+  resourceId,
+  startTime,
+  endTime,
+  bookingVillageId,
+  label
+) {
+  const prev = (
+    await client.query(
+      `SELECT ba.end_time, b.village_id
+       FROM booking_assignments ba
+       JOIN bookings b ON b.id = ba.booking_id
+       WHERE ba.${column} = $1
+         AND ba.status IN ${ACTIVE_ASSIGNMENTS}
+         AND ba.end_time <= $2
+       ORDER BY ba.end_time DESC
+       LIMIT 1`,
+      [resourceId, startTime]
+    )
+  ).rows[0];
+  let requiredFromPrev = 0;
+  if (prev) {
+    requiredFromPrev = await travelMinutes(client, prev.village_id, bookingVillageId);
+    const gapMinutes = (new Date(startTime) - new Date(prev.end_time)) / 60000;
+    if (gapMinutes < requiredFromPrev) {
+      throw conflictError(
+        `${label} needs ${requiredFromPrev} minutes to travel from the previous village (only ${Math.max(0, Math.floor(gapMinutes))} minutes available).`
+      );
+    }
+  }
+
+  const next = (
+    await client.query(
+      `SELECT ba.start_time, b.village_id
+       FROM booking_assignments ba
+       JOIN bookings b ON b.id = ba.booking_id
+       WHERE ba.${column} = $1
+         AND ba.status IN ${ACTIVE_ASSIGNMENTS}
+         AND ba.start_time >= $2
+       ORDER BY ba.start_time ASC
+       LIMIT 1`,
+      [resourceId, endTime]
+    )
+  ).rows[0];
+  if (next) {
+    const requiredToNext = await travelMinutes(client, bookingVillageId, next.village_id);
+    const gapMinutes = (new Date(next.start_time) - new Date(endTime)) / 60000;
+    if (gapMinutes < requiredToNext) {
+      throw conflictError(
+        `${label} needs ${requiredToNext} minutes to travel to the next village (only ${Math.max(0, Math.floor(gapMinutes))} minutes available).`
+      );
+    }
+  }
+
+  return requiredFromPrev;
 }
 
 export async function createAssignment({
@@ -74,7 +135,6 @@ export async function createAssignment({
     if (existing.rows.length)
       throw conflictError('The booking already has an active assignment.');
 
-    const params = [start_time, end_time, equipment_id, operator_id];
     const equipmentConflict = await client.query(
       `SELECT id
        FROM booking_assignments
@@ -82,18 +142,19 @@ export async function createAssignment({
          AND start_time < $2 AND end_time > $1
        LIMIT 1
        FOR UPDATE`,
-      params
+      [start_time, end_time, equipment_id]
     );
     if (equipmentConflict.rows.length)
       throw conflictError('Equipment is already assigned during this time window.');
+
     const operatorConflict = await client.query(
       `SELECT id
        FROM booking_assignments
-       WHERE operator_id = $4 AND status IN ${ACTIVE_ASSIGNMENTS}
+       WHERE operator_id = $3 AND status IN ${ACTIVE_ASSIGNMENTS}
          AND start_time < $2 AND end_time > $1
        LIMIT 1
        FOR UPDATE`,
-      params
+      [start_time, end_time, operator_id]
     );
     if (operatorConflict.rows.length)
       throw conflictError('Operator is already assigned during this time window.');
@@ -111,11 +172,28 @@ export async function createAssignment({
     if (maintenance.rows.length)
       throw conflictError('Equipment has maintenance scheduled in this time window.');
 
-    const travel_minutes = await travelMinutes(
+    const equipmentTravel = await checkAdjacentTravel(
       client,
-      travel_from_village_id,
-      booking.village_id
+      'equipment_id',
+      equipment_id,
+      start_time,
+      end_time,
+      booking.village_id,
+      'Equipment'
     );
+    const operatorTravel = await checkAdjacentTravel(
+      client,
+      'operator_id',
+      operator_id,
+      start_time,
+      end_time,
+      booking.village_id,
+      'Operator'
+    );
+
+    const travel_minutes = travel_from_village_id
+      ? await travelMinutes(client, travel_from_village_id, booking.village_id)
+      : Math.max(equipmentTravel, operatorTravel);
     const result = await client.query(
       `INSERT INTO booking_assignments (booking_id, equipment_id, operator_id, start_time, end_time, travel_minutes, status)
        VALUES ($1, $2, $3, $4, $5, $6, 'assigned')
