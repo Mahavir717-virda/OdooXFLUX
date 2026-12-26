@@ -1,4 +1,5 @@
 import * as bookings from '../services/booking.service.js';
+import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
 const CROPS = new Set(['soybean', 'wheat']);
@@ -62,6 +63,14 @@ export async function create(req, res, next) {
       ...req.body,
       crop: req.body.crop?.toLowerCase(),
     });
+    getFarmerPhoneByBookingId(booking.id)
+      .then((phone) =>
+        sendSMS(
+          phone,
+          `Dharti Agri Rentals: Your booking has been confirmed. Booking ID: ${booking.id}. Date: ${booking.requested_date}. Thank you!`
+        )
+      )
+      .catch((err) => console.error('[SMS] Booking create error:', err.message));
     return sendSuccess(res, 'Booking created successfully', booking, 201);
   } catch (e) {
     next(e);
@@ -124,6 +133,12 @@ export async function update(req, res, next) {
       ...req.body,
       crop: req.body.crop?.toLowerCase(),
     });
+    if (booking && req.body.requested_date && String(req.body.requested_date) !== String(existing.requested_date).slice(0, 10)) {
+      sendSMS(
+        existing.farmer_phone,
+        `Dharti Agri Rentals: Your booking ${booking.id} has been rescheduled to ${booking.requested_date}. Contact our team for details.`
+      ).catch((err) => console.error('[SMS] Booking reschedule error:', err.message));
+    }
     return booking
       ? sendSuccess(res, 'Booking updated successfully', booking)
       : sendError(res, 'Booking not found or cannot be updated.', 404);

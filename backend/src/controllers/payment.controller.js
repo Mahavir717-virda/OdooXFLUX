@@ -1,4 +1,5 @@
 import * as p from '../services/payment.service.js';
+import { sendSMS, getFarmerPhoneByInvoiceId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
 const METHODS = new Set(['cash', 'upi']);
@@ -20,12 +21,18 @@ export async function record(req, res, next) {
       );
     if (b.payment_method === 'upi' && !b.transaction_id)
       return sendError(res, 'UPI payments require transaction_id.', 400);
-    return sendSuccess(
-      res,
-      'Payment recorded successfully',
-      await p.recordPayment(b),
-      201
-    );
+    const result = await p.recordPayment(b);
+    getFarmerPhoneByInvoiceId(b.invoice_id)
+      .then((info) => {
+        if (!info?.phone) return;
+        const bookingRef = info.booking_id ? ` Booking ID: ${info.booking_id}.` : '';
+        return sendSMS(
+          info.phone,
+          `Dharti Agri Rentals: We received your payment of Rs. ${b.amount}.${bookingRef} Thank you!`
+        );
+      })
+      .catch((err) => console.error('[SMS] Payment confirmation error:', err.message));
+    return sendSuccess(res, 'Payment recorded successfully', result, 201);
   } catch (e) {
     next(e);
   }
