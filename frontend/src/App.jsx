@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import DashboardLayout from './layouts/DashboardLayout';
 import ProtectedRoute from './components/ProtectedRoute';
+import DhartiSplash from './components/DhartiSplash';
 
 import LandingPage from './pages/LandingPage';
 import Login from './pages/Login';
@@ -27,6 +28,7 @@ import Settings from './pages/Settings';
 function App() {
   return (
     <AuthProvider>
+      <DhartiSplash />
       <BrowserRouter>
         <Routes>
           {/* Public Routes */}
