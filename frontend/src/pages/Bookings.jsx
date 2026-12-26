@@ -95,7 +95,9 @@ export default function Bookings() {
     try {
       const [bookingList, farmerList, villageList] = await Promise.all([
         bookingsApi.list(),
-        farmersApi.list().catch(() => []),
+        canManageBookings || role === ROLES.FARMER
+          ? farmersApi.list().catch(() => [])
+          : Promise.resolve([]),
         villagesApi.list().catch(() => []),
       ]);
       setBookings(bookingList);
@@ -113,7 +115,9 @@ export default function Bookings() {
     let active = true;
     Promise.all([
       bookingsApi.list(),
-      farmersApi.list().catch(() => []),
+      canManageBookings || role === ROLES.FARMER
+        ? farmersApi.list().catch(() => [])
+        : Promise.resolve([]),
       villagesApi.list().catch(() => []),
     ])
       .then(([bookingList, farmerList, villageList]) => {
