@@ -53,7 +53,7 @@ export default function DataTable({
             <tr key={row[keyField] ?? rowIndex}>
               {columns.map((col) => (
                 <td key={col.key} style={col.cellStyle}>
-                  {col.render ? col.render(row) : row[col.key] ?? '—'}
+                  {col.render ? col.render(row, rowIndex) : row[col.key] ?? '—'}
                 </td>
               ))}
             </tr>

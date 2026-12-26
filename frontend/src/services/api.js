@@ -122,7 +122,11 @@ export const endpoints = {
   equipment: '/equipment',
   operators: '/operators',
   bookings: '/bookings',
+  fields: '/fields',
   schedule: '/bookings/schedule',
+  availability: '/bookings/availability',
+  conflicts: '/bookings/conflicts',
+  rainfall: '/rainfall',
   workTracking: '/work-tracking',
   toolRentals: '/tool-rentals',
   maintenance: '/maintenance',
@@ -172,6 +176,35 @@ export const operatorsApi = {
   getById: async (id) => unwrapData(await api.get(`${endpoints.operators}/${id}`)),
   create: async (payload) => unwrapData(await api.post(endpoints.operators, payload)),
   update: async (id, payload) => unwrapData(await api.put(`${endpoints.operators}/${id}`, payload)),
+};
+
+export const fieldsApi = {
+  listByFarmer: async (farmerId) =>
+    unwrapList(await api.get(endpoints.fields, { params: { farmer_id: farmerId } })),
+};
+
+export const bookingsApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.bookings, { params })),
+  getById: async (id) => unwrapData(await api.get(`${endpoints.bookings}/${id}`)),
+  create: async (payload) => unwrapData(await api.post(endpoints.bookings, payload)),
+  update: async (id, payload) => unwrapData(await api.put(`${endpoints.bookings}/${id}`, payload)),
+  cancel: async (id, payload) =>
+    unwrapData(await api.patch(`${endpoints.bookings}/${id}/cancel`, payload)),
+};
+
+export const schedulingApi = {
+  getSchedule: async (params) => unwrapList(await api.get(endpoints.schedule, { params })),
+  getAvailability: async (params) =>
+    unwrapList(await api.get(endpoints.availability, { params })),
+  getConflicts: async (params) =>
+    unwrapList(await api.get(endpoints.conflicts, { params })),
+  assign: async (bookingId, payload) =>
+    unwrapData(await api.post(`${endpoints.bookings}/${bookingId}/assign`, payload)),
+};
+
+export const rainfallApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.rainfall, { params })),
+  create: async (payload) => unwrapData(await api.post(endpoints.rainfall, payload)),
 };
 
 export default api;
