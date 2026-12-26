@@ -1,7 +1,7 @@
-/* ==========================================================================
+/* ====
    Dharti Agri Rentals — Landing & Authentication Styles
    Light Leaf-Green & Harvest Amber theme matching the dashboard
-   ========================================================================== */
+   ==== */
 
 .pub-navbar {
   position: sticky;
@@ -102,8 +102,7 @@
   min-height: 100vh;
   color: var(--ink);
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 320' preserveAspectRatio='none'%3E%3Cpath fill='%23cfe3c4' d='M0 150Q300 40 620 140T1200 90V320H0Z'/%3E%3Cpath fill='%23a9cc9a' d='M0 220Q350 130 700 225T1200 190V320H0Z'/%3E%3Cpath fill='%2383b276' d='M0 280Q400 210 800 285T1200 260V320H0Z'/%3E%3C/svg%3E")
-      bottom / 100% 340px no-repeat fixed,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 320' preserveAspectRatio='none'%3E%3Cpath fill='%23cfe3c4' d='M0 150Q300 40 620 140T1200 90V320H0Z'/%3E%3Cpath fill='%23a9cc9a' d='M0 220Q350 130 700 225T1200 190V320H0Z'/%3E%3Cpath fill='%2383b276' d='M0 280Q400 210 800 285T1200 260V320H0Z'/%3E%3C/svg%3E") bottom / 100% 340px no-repeat fixed,
     linear-gradient(#e4f2f6, #f7f4e4 55%, #e9f1de);
 }
 
@@ -419,17 +418,16 @@
   flex-wrap: wrap;
 }
 
-/* ==========================================================================
+/* ====
    Two-Column Authentication Layout
-   ========================================================================== */
+   ==== */
 
 .auth-split {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 1.05fr 0.95fr;
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 320' preserveAspectRatio='none'%3E%3Cpath fill='%23cfe3c4' d='M0 150Q300 40 620 140T1200 90V320H0Z'/%3E%3Cpath fill='%23a9cc9a' d='M0 220Q350 130 700 225T1200 190V320H0Z'/%3E%3Cpath fill='%2383b276' d='M0 280Q400 210 800 285T1200 260V320H0Z'/%3E%3C/svg%3E")
-      bottom / 100% 340px no-repeat fixed,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 320' preserveAspectRatio='none'%3E%3Cpath fill='%23cfe3c4' d='M0 150Q300 40 620 140T1200 90V320H0Z'/%3E%3Cpath fill='%23a9cc9a' d='M0 220Q350 130 700 225T1200 190V320H0Z'/%3E%3Cpath fill='%2383b276' d='M0 280Q400 210 800 285T1200 260V320H0Z'/%3E%3C/svg%3E") bottom / 100% 340px no-repeat fixed,
     linear-gradient(#e4f2f6, #f7f4e4 55%, #e9f1de);
 }
 
@@ -448,12 +446,10 @@
 .auth-visual-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(29, 82, 55, 0.5) 0%,
-    rgba(29, 82, 55, 0.16) 48%,
-    rgba(29, 82, 55, 0.78) 100%
-  );
+  background: linear-gradient(180deg,
+      rgba(29, 82, 55, 0.5) 0%,
+      rgba(29, 82, 55, 0.16) 48%,
+      rgba(29, 82, 55, 0.78) 100%);
 }
 
 .auth-visual-content {
@@ -649,6 +645,7 @@
 }
 
 @media (max-width: 1080px) {
+
   .hero-split-grid,
   .about-grid {
     grid-template-columns: 1fr;
@@ -661,6 +658,7 @@
 }
 
 @media (max-width: 900px) {
+
   .pub-nav-links,
   .pub-nav-actions {
     display: none;
@@ -705,9 +703,9 @@
   }
 }
 
-/* ==========================================================================
+/* ====
    Sunrise Tractor Full-Screen Auth Layout + Golden Leaves
-   ========================================================================== */
+   ==== */
 
 .sunrise-auth {
   position: relative;
@@ -908,9 +906,9 @@
   }
 }
 
-/* ==========================================================================
+/* ====
    Full-Width Sunrise Tractor Landing Hero (Cohesive with Auth & Dashboard)
-   ========================================================================== */
+   ==== */
 
 .landing-page {
   background: #f4f5f1;
@@ -948,13 +946,11 @@
 .landing-hero-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    270deg,
-    rgba(20, 61, 40, 0.9) 0%,
-    rgba(20, 61, 40, 0.68) 44%,
-    rgba(20, 61, 40, 0.14) 78%,
-    rgba(20, 61, 40, 0.04) 100%
-  );
+  background: linear-gradient(270deg,
+      rgba(20, 61, 40, 0.9) 0%,
+      rgba(20, 61, 40, 0.68) 44%,
+      rgba(20, 61, 40, 0.14) 78%,
+      rgba(20, 61, 40, 0.04) 100%);
 }
 
 .landing-hero-inner {
@@ -979,11 +975,9 @@
   }
 
   .landing-hero-overlay {
-    background: linear-gradient(
-      180deg,
-      rgba(20, 61, 40, 0.72) 0%,
-      rgba(20, 61, 40, 0.88) 100%
-    );
+    background: linear-gradient(180deg,
+        rgba(20, 61, 40, 0.72) 0%,
+        rgba(20, 61, 40, 0.88) 100%);
   }
 
   .landing-hero-inner {
