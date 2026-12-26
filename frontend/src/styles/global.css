@@ -2551,6 +2551,15 @@ p {
   color: #96610a;
 }
 
+.kpis-secondary .stat-card:nth-child(4) .stat-icon {
+  background: #e7f0e9;
+  color: #1f5c39;
+}
+
+.kpis-secondary .stat-card:nth-child(4) .stat-value {
+  color: #17241c;
+}
+
 .fleet-strip .stat-icon {
   background: #e7f0e9;
   color: #1f5c39;
@@ -3723,5 +3732,118 @@ p {
 
   .inv-sign-input::placeholder {
     color: transparent !important;
+  }
+}
+
+/* ==========================================================================
+   Owner Dashboard Quick Actions & Profit / Action Alerts Card
+   ========================================================================== */
+
+.dash-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dash-qa-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #dde4dd;
+  color: #17241c;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(20, 61, 40, 0.06);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.dash-qa-btn:hover {
+  background: #143d28;
+  border-color: #143d28;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.dash-profit-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #eef5ef;
+  border: 1px solid #d5e5d7;
+}
+
+.dash-profit-box small {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #4f6354;
+}
+
+.dash-profit-box strong {
+  display: block;
+  font-size: 26px;
+  line-height: 1.2;
+  color: #143d28;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-profit-sub {
+  display: block;
+  font-size: 12.5px;
+  color: #4f6354;
+  margin-top: 2px;
+}
+
+.dash-alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.dash-alert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid #e3e8e2;
+  background: #fafcf9;
+  color: #17241c;
+  font-size: 13.5px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dash-alert-item:hover {
+  border-color: #1f5c39;
+  background: #eef5ef;
+}
+
+.dash-alert-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #3f4e43;
+  font-weight: 500;
+}
+
+.dash-alert-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #143d28;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-qa-btn {
+    transition: none !important;
   }
 }
