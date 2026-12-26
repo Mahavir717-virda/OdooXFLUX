@@ -1,0 +1,28 @@
+# Dependencies (catches both frontend/node_modules and backend/node_modules)
+**/node_modules/
+node_modules/
+
+# Environment variables (catches backend/.env, frontend/.env, etc.)
+**/.env
+.env
+.env.local
+.env.*.local
+
+# Production builds
+**/dist/
+**/build/
+dist/
+build/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
