@@ -33,7 +33,8 @@ async function checkAdjacentTravel(
 ) {
   const prev = (
     await client.query(
-      `SELECT ba.end_time, b.village_id
+      `SELECT ba.end_time, b.village_id,
+              EXTRACT(EPOCH FROM ($2::timestamp - ba.end_time)) / 60 AS gap_minutes
        FROM booking_assignments ba
        JOIN bookings b ON b.id = ba.booking_id
        WHERE ba.${column} = $1
@@ -47,7 +48,7 @@ async function checkAdjacentTravel(
   let requiredFromPrev = 0;
   if (prev) {
     requiredFromPrev = await travelMinutes(client, prev.village_id, bookingVillageId);
-    const gapMinutes = (new Date(startTime) - new Date(prev.end_time)) / 60000;
+    const gapMinutes = Number(prev.gap_minutes);
     if (gapMinutes < requiredFromPrev) {
       throw conflictError(
         `${label} needs ${requiredFromPrev} minutes to travel from the previous village (only ${Math.max(0, Math.floor(gapMinutes))} minutes available).`
@@ -57,7 +58,8 @@ async function checkAdjacentTravel(
 
   const next = (
     await client.query(
-      `SELECT ba.start_time, b.village_id
+      `SELECT ba.start_time, b.village_id,
+              EXTRACT(EPOCH FROM (ba.start_time - $2::timestamp)) / 60 AS gap_minutes
        FROM booking_assignments ba
        JOIN bookings b ON b.id = ba.booking_id
        WHERE ba.${column} = $1
@@ -70,7 +72,7 @@ async function checkAdjacentTravel(
   ).rows[0];
   if (next) {
     const requiredToNext = await travelMinutes(client, bookingVillageId, next.village_id);
-    const gapMinutes = (new Date(next.start_time) - new Date(endTime)) / 60000;
+    const gapMinutes = Number(next.gap_minutes);
     if (gapMinutes < requiredToNext) {
       throw conflictError(
         `${label} needs ${requiredToNext} minutes to travel to the next village (only ${Math.max(0, Math.floor(gapMinutes))} minutes available).`
