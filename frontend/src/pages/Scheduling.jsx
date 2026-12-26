@@ -10,6 +10,7 @@ import {
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
+import ViewToggle from '../components/ViewToggle';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
@@ -34,6 +35,7 @@ export default function Scheduling() {
   const canApprovePriority = role === ROLES.ADMIN || role === ROLES.MANAGER;
 
   const [selectedDate, setSelectedDate] = useState('');
+  const [scheduleView, setScheduleView] = useState('table');
   const [schedule, setSchedule] = useState([]);
   const [availability, setAvailability] = useState([]);
   const [allEquipment, setAllEquipment] = useState([]);
@@ -517,11 +519,13 @@ export default function Scheduling() {
               Equipment, operator, timing, travel time, and transparent queue order
             </p>
           </div>
+          <ViewToggle view={scheduleView} onChange={setScheduleView} />
         </div>
         <DataTable
           columns={scheduleColumns}
           rows={schedule}
           loading={loading}
+          view={scheduleView}
           emptyIcon={CalendarDays}
           emptyTitle="No scheduled jobs"
           emptyDescription="Scheduled equipment assignments will appear here from the backend API."

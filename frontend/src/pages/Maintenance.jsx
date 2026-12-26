@@ -9,6 +9,7 @@ import {
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
+import ViewToggle from '../components/ViewToggle';
 import DashboardCard from '../components/DashboardCard';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
@@ -48,6 +49,7 @@ const EMPTY_FORM = {
 
 export default function Maintenance() {
   const [activeTab, setActiveTab] = useState('maintenance');
+  const [recordsView, setRecordsView] = useState('table');
   const [records, setRecords] = useState([]);
   const [alerts, setAlerts] = useState({
     under_maintenance: [],
@@ -483,11 +485,13 @@ export default function Maintenance() {
                 <h3 className="card-title">Maintenance & Breakdown Records</h3>
                 <p className="card-subtitle">Engine hours, thresholds, costs, and status</p>
               </div>
+              <ViewToggle view={recordsView} onChange={setRecordsView} />
             </div>
             <DataTable
               columns={columns}
               rows={records}
               loading={loading}
+              view={recordsView}
               emptyIcon={Wrench}
               emptyTitle="No maintenance records"
               emptyDescription="Add preventive maintenance or report a breakdown to begin tracking."

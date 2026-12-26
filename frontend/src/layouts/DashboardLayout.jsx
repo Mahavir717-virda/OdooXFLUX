@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
-import BottomDock from '../components/BottomDock';
 
 export default function DashboardLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -33,7 +32,6 @@ export default function DashboardLayout() {
           <Outlet />
         </main>
       </div>
-      <BottomDock />
     </div>
   );
 }

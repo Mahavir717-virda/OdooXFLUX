@@ -10,6 +10,7 @@ import {
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
+import ViewToggle from '../components/ViewToggle';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
@@ -62,6 +63,7 @@ export default function Bookings() {
   const [villageFilter, setVillageFilter] = useState('');
   const [equipmentFilter, setEquipmentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [bookingsView, setBookingsView] = useState('table');
 
   // Modals
   const [formOpen, setFormOpen] = useState(false);
@@ -438,12 +440,14 @@ export default function Bookings() {
                 Clear Filters
               </Button>
             )}
+            <ViewToggle view={bookingsView} onChange={setBookingsView} />
           </div>
         </div>
         <DataTable
           columns={columns}
           rows={filteredBookings}
           loading={loading}
+          view={bookingsView}
           emptyIcon={ClipboardList}
           emptyTitle="No bookings found"
           emptyDescription={
