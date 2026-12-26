@@ -135,6 +135,8 @@ export const endpoints = {
   fuelRecords: '/fuel-records',
   invoices: '/billing',
   payments: '/payments',
+  wages: '/wages',
+  subsidies: '/subsidies',
   reports: '/reports',
   settings: '/settings',
 };
@@ -260,6 +262,38 @@ export const sparePartsApi = {
   create: async (payload) => unwrapData(await api.post(endpoints.spareParts, payload)),
   updateQuantity: async (id, payload) =>
     unwrapData(await api.patch(`${endpoints.spareParts}/${id}/quantity`, payload)),
+};
+
+export const billingApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.invoices, { params })),
+  getById: async (id) => unwrapData(await api.get(`${endpoints.invoices}/${id}`)),
+};
+
+export const paymentsApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.payments, { params })),
+  create: async (payload) => unwrapData(await api.post(endpoints.payments, payload)),
+  getOutstandingDues: async (params) =>
+    unwrapList(await api.get(`${endpoints.payments}/dues`, { params })),
+};
+
+export const wagesApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.wages, { params })),
+  getHistory: async (params) =>
+    unwrapList(await api.get(`${endpoints.wages}/history`, { params })),
+  recordPayment: async (id, payload) =>
+    unwrapData(await api.post(`${endpoints.wages}/${id}/pay`, payload)),
+};
+
+export const subsidiesApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.subsidies, { params })),
+  create: async (payload) => unwrapData(await api.post(endpoints.subsidies, payload)),
+  update: async (id, payload) =>
+    unwrapData(await api.put(`${endpoints.subsidies}/${id}`, payload)),
+};
+
+export const dashboardApi = {
+  getOwnerDashboard: async (params) =>
+    unwrapData(await api.get(endpoints.dashboard, { params })),
 };
 
 export default api;
