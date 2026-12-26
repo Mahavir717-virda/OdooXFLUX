@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import * as work from '../services/work.service.js';
+import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
 const MIME_EXT = {
@@ -106,11 +107,16 @@ export async function update(req, res, next) {
 
 export async function complete(req, res, next) {
   try {
-    return sendSuccess(
-      res,
-      'Work completed successfully',
-      await work.completeWork(req.params.bookingId, req.user.id)
-    );
+    const completed = await work.completeWork(req.params.bookingId, req.user.id);
+    getFarmerPhoneByBookingId(req.params.bookingId)
+      .then((phone) =>
+        sendSMS(
+          phone,
+          `Dharti Agri Rentals: Your rental service for booking ${req.params.bookingId} has been completed. Thank you!`
+        )
+      )
+      .catch((err) => console.error('[SMS] Work completion error:', err.message));
+    return sendSuccess(res, 'Work completed successfully', completed);
   } catch (e) {
     next(e);
   }
