@@ -2657,16 +2657,16 @@ p {
    ========================================================================== */
 
 .modal-backdrop {
-  background-color: rgba(17, 24, 39, 0.36);
-  backdrop-filter: blur(2px);
+  background-color: rgba(20, 45, 32, 0.42);
+  backdrop-filter: blur(3px);
 }
 
 .modal-dialog {
   max-width: 680px;
   background-color: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #d5e0d7;
   border-radius: 16px;
-  box-shadow: 0 24px 60px rgba(17, 24, 39, 0.16);
+  box-shadow: 0 24px 60px rgba(20, 61, 40, 0.24);
   overflow: hidden;
 }
 
@@ -2675,37 +2675,39 @@ p {
 }
 
 .modal-header {
-  padding: 20px 28px;
-  background-color: #ffffff;
-  border-bottom: 1px solid #eef0f2;
+  padding: 22px 28px;
+  background: linear-gradient(110deg, #17462d, #246342);
+  border-bottom: 0;
+  color: #ffffff;
 }
 
 .modal-title {
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
-  color: #111827;
+  color: #ffffff;
   letter-spacing: -0.01em;
 }
 
 .modal-subtitle {
   font-size: 13.5px;
-  color: #6b7280;
+  color: #d6eadb;
   margin-top: 2px;
 }
 
 .modal-header .icon-btn {
   width: 34px;
   height: 34px;
-  border: none;
-  background: transparent;
-  color: #374151;
-  border-radius: 8px;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border-radius: 9px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .modal-header .icon-btn:hover {
-  background: #f3f4f6;
-  color: #111827;
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #ffffff;
 }
 
 .modal-body {
@@ -2714,59 +2716,67 @@ p {
 }
 
 .modal-dialog .form-grid {
-  gap: 16px 18px;
+  gap: 18px 20px;
+}
+
+.modal-dialog .form-field {
+  gap: 6px;
 }
 
 .modal-dialog .form-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #374151;
-  margin-bottom: 2px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #17241c;
+  margin-bottom: 0;
 }
 
 .modal-dialog .form-input,
 .modal-dialog .form-select,
 .modal-dialog .form-textarea {
-  background-color: #ffffff;
-  border: 1px solid #d8dee4;
-  border-radius: 8px;
-  color: #111827;
-  font-size: 14px;
-  padding: 9px 13px;
-  min-height: 42px;
-  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.03);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  background-color: #f9faf8;
+  border: 1px solid #d5ded6;
+  border-radius: 11px;
+  color: #17241c;
+  font-size: 14.5px;
+  font-weight: 500;
+  padding: 10px 14px;
+  min-height: 46px;
+  box-shadow: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .modal-dialog .form-textarea {
-  min-height: 88px;
+  min-height: 92px;
   resize: vertical;
 }
 
 .modal-dialog .form-input::placeholder,
 .modal-dialog .form-textarea::placeholder {
-  color: #9ca3af;
+  color: #8b988e;
+  font-weight: 400;
 }
 
 .modal-dialog .form-input:hover:not(:disabled),
 .modal-dialog .form-select:hover:not(:disabled),
 .modal-dialog .form-textarea:hover:not(:disabled) {
-  border-color: #b8c2cc;
+  border-color: #b4c4b6;
+  background-color: #ffffff;
 }
 
 .modal-dialog .form-input:focus,
 .modal-dialog .form-select:focus,
 .modal-dialog .form-textarea:focus {
   outline: none;
-  border-color: #16a34a;
-  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+  background-color: #ffffff;
+  border-color: #1f5c39;
+  box-shadow: 0 0 0 3px rgba(31, 92, 57, 0.14);
 }
 
 .modal-dialog .form-input:disabled,
 .modal-dialog .form-select:disabled,
 .modal-dialog .form-textarea:disabled {
-  background-color: #f9fafb;
-  color: #6b7280;
+  background-color: #f1f4f0;
+  color: #6d7b70;
 }
 
 .modal-dialog input[type='checkbox'] {
@@ -2776,7 +2786,7 @@ p {
   width: 40px;
   height: 22px;
   border-radius: 999px;
-  background-color: #e5e7eb;
+  background-color: #dde3dd;
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.2s ease;
@@ -2797,7 +2807,7 @@ p {
 }
 
 .modal-dialog input[type='checkbox']:checked {
-  background-color: #16a34a;
+  background-color: #1f5c39;
 }
 
 .modal-dialog input[type='checkbox']:checked::after {
@@ -2806,28 +2816,41 @@ p {
 
 .modal-footer {
   padding: 16px 28px;
-  background-color: #ffffff;
-  border-top: 1px solid #eef0f2;
+  background-color: #f9faf8;
+  border-top: 1px solid #e3e8e2;
   gap: 10px;
 }
 
 .modal-footer .btn {
-  border-radius: 8px;
-  padding: 9px 20px;
+  border-radius: 10px;
+  padding: 10px 20px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.modal-footer .btn-outline,
+.modal-footer .btn-secondary {
+  background-color: #ffffff;
+  border: 1px solid #d5ded6;
+  color: #17241c;
+}
+
+.modal-footer .btn-outline:hover:not(:disabled),
+.modal-footer .btn-secondary:hover:not(:disabled) {
+  background-color: #f0f4f0;
+  border-color: #b4c4b6;
 }
 
 .modal-footer .btn-primary {
-  background-color: #16a34a;
-  border-color: #16a34a;
+  background-color: #17462d;
+  border-color: #17462d;
   color: #ffffff;
-  box-shadow: 0 1px 2px rgba(22, 163, 74, 0.25);
+  box-shadow: 0 2px 6px rgba(23, 70, 45, 0.22);
 }
 
 .modal-footer .btn-primary:hover:not(:disabled) {
-  background-color: #15803d;
-  border-color: #15803d;
+  background-color: #113622;
+  border-color: #113622;
 }
 
 @media (max-width: 600px) {
@@ -2923,5 +2946,119 @@ p {
   .modal-body .detail-item,
   .modal-footer {
     animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   Global Floating Rows Table Design (Applied to Every Table)
+   ========================================================================== */
+
+.table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  padding: 2px 4px 6px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 10px;
+  white-space: nowrap;
+  background: transparent;
+}
+
+.data-table thead th {
+  background: #143d28;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 13.5px;
+  text-align: left;
+  padding: 13px 18px;
+  border: 0;
+  letter-spacing: 0.01em;
+}
+
+.data-table thead th:first-child {
+  border-radius: 12px 0 0 12px;
+}
+
+.data-table thead th:last-child {
+  border-radius: 0 12px 12px 0;
+}
+
+.data-table tbody tr {
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(20, 61, 40, 0.07);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.data-table tbody tr:hover {
+  background: #f9fbf8;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(20, 61, 40, 0.11);
+}
+
+.data-table tbody td {
+  padding: 14px 18px;
+  color: #17241c;
+  background: transparent;
+  border-top: 1px solid #e3e8e2;
+  border-bottom: 1px solid #e3e8e2;
+  border-right: 1px solid #f0f3ef;
+  vertical-align: middle;
+}
+
+.data-table tbody td:first-child {
+  border-left: 4px solid #143d28;
+  border-radius: 12px 0 0 12px;
+}
+
+.data-table tbody td:last-child {
+  border-right: 1px solid #e3e8e2;
+  border-radius: 0 12px 12px 0;
+}
+
+.data-table tfoot td {
+  background: #eef3ee;
+  color: #17241c;
+  font-weight: 700;
+  padding: 12px 18px;
+  border-top: 1px solid #dce4dc;
+  border-bottom: 1px solid #dce4dc;
+}
+
+.data-table tfoot td:first-child {
+  border-left: 1px solid #dce4dc;
+  border-radius: 10px 0 0 10px;
+}
+
+.data-table tfoot td:last-child {
+  border-right: 1px solid #dce4dc;
+  border-radius: 0 10px 10px 0;
+}
+
+.data-table tbody .btn-sm {
+  border-radius: 8px;
+  border-color: #d8e0d8;
+  background: #ffffff;
+  color: #17241c;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.data-table tbody .btn-sm:hover:not(:disabled) {
+  background: #f0f5f0;
+  border-color: #143d28;
+  color: #143d28;
+}
+
+.data-table tbody .tbl-bar i {
+  background: #d69a3a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .data-table tbody tr {
+    transition: none !important;
   }
 }

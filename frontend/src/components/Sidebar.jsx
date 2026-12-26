@@ -6,7 +6,6 @@ import {
   ClipboardList,
   LayoutDashboard,
   LogOut,
-  Search,
   Tractor,
   Wallet,
   X,
@@ -14,7 +13,6 @@ import {
 import dhartiLogo from '../assets/dharti-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { canAccessRoute, ROLES } from '../config/roles';
-import LeafSearchBar from './LeafSearchBar';
 
 const SIDEBAR_GROUPS = [
   {
@@ -209,11 +207,6 @@ export default function Sidebar({ isOpen, onClose, pinned, onTogglePin }) {
             <b>Dharti Agri</b>
             <small>Equipment Rentals</small>
           </div>
-        </div>
-
-        <div className="fside-search-wrap">
-          <Search size={16} className="fside-search-icon" aria-hidden="true" />
-          <LeafSearchBar placeholder="Search" />
         </div>
 
         <nav className="fside-nav">
