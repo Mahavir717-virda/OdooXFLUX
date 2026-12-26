@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { notifyFarmerEvent } from './whatsapp.service.js';
 
 const fail = (m, c = 409) => Object.assign(new Error(m), { statusCode: c });
 const open = "('pending','in_progress')";
@@ -47,7 +48,37 @@ export async function createMaintenance(data) {
         data.equipment_id,
       ]);
     await c.query('COMMIT');
-    return r.rows[0];
+    const created = r.rows[0];
+
+    // Event G: Notify affected farmers when a machine breaks down (non-blocking).
+    if (created.maintenance_type === 'breakdown') {
+      try {
+        const affected = await affectedBookings(created.id);
+        for (const b of affected) {
+          const reqDate = b.requested_date instanceof Date
+            ? `${b.requested_date.getFullYear()}-${String(b.requested_date.getMonth() + 1).padStart(2, '0')}-${String(b.requested_date.getDate()).padStart(2, '0')}`
+            : String(b.requested_date || '').slice(0, 10);
+          await notifyFarmerEvent({
+            eventType: 'machine_breakdown',
+            farmerId: b.farmer_id,
+            bookingId: b.id,
+            maintenanceId: created.id,
+            idempotencyKey: `machine_breakdown:maintenance:${created.id}:booking:${b.id}`,
+            data: {
+              farmer_name: b.farmer_name,
+              phone: b.farmer_phone,
+              booking_id: b.id,
+              equipment_name: b.equipment_name || e.name,
+              requested_date: reqDate,
+            },
+          });
+        }
+      } catch (notifErr) {
+        console.error('[WhatsApp] Breakdown notification skipped:', notifErr?.message);
+      }
+    }
+
+    return created;
   } catch (e) {
     await c.query('ROLLBACK');
     throw e;
@@ -106,7 +137,16 @@ export async function updateMaintenance(id, data) {
       );
       if (!other.rows.length)
         await c.query(
-          "UPDATE equipment SET status='available' WHERE id=$1 AND status='maintenance'",
+          `UPDATE equipment
+           SET status = CASE
+             WHEN EXISTS (
+               SELECT 1 FROM booking_assignments
+               WHERE equipment_id = $1
+                 AND status IN ('assigned', 'en_route', 'in_progress')
+             ) THEN 'booked'
+             ELSE 'available'
+           END
+           WHERE id = $1 AND status = 'maintenance'`,
           [m.equipment_id]
         );
     } else
@@ -127,6 +167,7 @@ export async function listMaintenance({ equipment_id, status, type }) {
   const r = await pool.query(
     `SELECT m.*,
             e.name AS equipment_name,
+            e.code AS equipment_code,
             e.meter_reading AS current_meter_reading
      FROM maintenance m
      JOIN equipment e ON e.id = m.equipment_id
@@ -143,6 +184,7 @@ export async function upcomingServices() {
   const r = await pool.query(
     `SELECT m.*,
             e.name AS equipment_name,
+            e.code AS equipment_code,
             e.meter_reading,
             (m.next_service_hours - e.meter_reading) AS hours_until_service,
             (e.meter_reading >= m.next_service_hours) AS is_due
@@ -166,9 +208,12 @@ export async function affectedBookings(id) {
             ba.id AS assignment_id,
             ba.start_time,
             ba.end_time,
+            e.name AS equipment_name,
+            e.code AS equipment_code,
             u.name AS farmer_name,
             u.phone AS farmer_phone
      FROM maintenance m
+     JOIN equipment e ON e.id = m.equipment_id
      JOIN booking_assignments ba ON ba.equipment_id = m.equipment_id
      JOIN bookings b ON b.id = ba.booking_id
      JOIN farmers f ON f.id = b.farmer_id

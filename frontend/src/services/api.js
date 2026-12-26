@@ -35,4 +35,7 @@ export {
   wagesApi,
   subsidiesApi,
   emisApi,
+  notificationsApi,
+  settingsApi,
 } from './financeService';
+export { reportsApi } from './reportsService';

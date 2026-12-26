@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Eye,
+  IndianRupee,
   Play,
   RefreshCw,
   Timer,
@@ -16,7 +17,7 @@ import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
-import { API_BASE_URL, workTrackingApi } from '../services/api';
+import { API_BASE_URL, paymentsApi, workTrackingApi } from '../services/api';
 
 function getId(item) {
   return item?.booking_id ?? item?.id ?? item?._id;
@@ -25,12 +26,26 @@ function getId(item) {
 export default function WorkTracking() {
   const { role } = useAuth();
   const isFarmer = role === ROLES.FARMER;
+  const isOperator = role === ROLES.OPERATOR;
 
   const [activeTab, setActiveTab] = useState(isFarmer ? 'confirmations' : 'jobs');
   const [jobs, setJobs] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  // Operator Payment Collection Modal
+  const [collectingJob, setCollectingJob] = useState(null);
+  const [payForm, setPayForm] = useState({
+    amount: '',
+    payment_method: 'cash',
+    transaction_id: '',
+    proof_url: '',
+    notes: '',
+  });
+  const [payError, setPayError] = useState('');
+  const [submittingPay, setSubmittingPay] = useState(false);
 
   // Start Job Modal
   const [startingJob, setStartingJob] = useState(null);
@@ -61,22 +76,30 @@ export default function WorkTracking() {
     setLoading(true);
     setError('');
     try {
-      const list = await workTrackingApi.list();
+      const [list, mySubs] = await Promise.all([
+        workTrackingApi.list(),
+        isOperator || isFarmer ? paymentsApi.mySubmissions().catch(() => []) : Promise.resolve([]),
+      ]);
       setJobs(list);
+      setSubmissions(mySubs);
     } catch (err) {
       setError(err?.message || 'Failed to load work tracking jobs.');
       setJobs([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isOperator, isFarmer]);
 
   useEffect(() => {
     let active = true;
-    workTrackingApi
-      .list()
-      .then((list) => {
-        if (active) setJobs(list);
+    Promise.all([
+      workTrackingApi.list(),
+      isOperator || isFarmer ? paymentsApi.mySubmissions().catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([list, mySubs]) => {
+        if (!active) return;
+        setJobs(list);
+        setSubmissions(mySubs);
       })
       .catch((err) => {
         if (!active) return;
@@ -89,7 +112,59 @@ export default function WorkTracking() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isOperator, isFarmer]);
+
+  const openCollectModal = (job) => {
+    setCollectingJob(job);
+    setPayForm({
+      amount: job.invoice_balance !== undefined && job.invoice_balance !== null ? String(job.invoice_balance) : '',
+      payment_method: isFarmer ? 'upi' : 'cash',
+      transaction_id: '',
+      proof_url: '',
+      notes: '',
+    });
+    setPayError('');
+  };
+
+  const handleSubmitPayment = async (e) => {
+    e.preventDefault();
+    if (!collectingJob) return;
+    const amt = Number(payForm.amount);
+    const maxBal = Number(collectingJob.invoice_balance ?? 0);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setPayError('Enter a valid payment amount greater than ₹0.');
+      return;
+    }
+    if (amt > maxBal) {
+      setPayError(`Amount cannot exceed the outstanding balance (₹${maxBal.toFixed(2)}).`);
+      return;
+    }
+    if (payForm.payment_method === 'upi' && !payForm.transaction_id.trim()) {
+      setPayError('UPI transaction reference / UTR number is required.');
+      return;
+    }
+    setSubmittingPay(true);
+    setPayError('');
+    try {
+      await paymentsApi.submit({
+        invoice_id: collectingJob.invoice_id,
+        job_id: collectingJob.work_log_id || undefined,
+        amount: amt,
+        payment_method: payForm.payment_method,
+        transaction_id: payForm.transaction_id.trim() || undefined,
+        proof_url: payForm.proof_url.trim() || undefined,
+        notes: payForm.notes.trim() || undefined,
+      });
+      setSuccess('Payment submitted for Admin verification. Invoice balance will update after verification.');
+      setCollectingJob(null);
+      await loadJobs();
+      setActiveTab('submissions');
+    } catch (err) {
+      setPayError(err?.message || 'Failed to submit payment collection.');
+    } finally {
+      setSubmittingPay(false);
+    }
+  };
 
   const handleStartJob = async (e) => {
     e.preventDefault();
@@ -170,11 +245,12 @@ export default function WorkTracking() {
         photo_url: completeForm.photo_url.trim() || undefined,
         notes: completeForm.notes.trim() || undefined,
       }).then((res) => {
-        setSuccess(
-          res?.follow_up_booking
-            ? `Work completed. Straw reaper follow-up booking #${res.follow_up_booking.id} created automatically.`
-            : 'Work completion submitted successfully.'
-        );
+        const parts = ['Work completed.'];
+        if (res?.invoice?.id) parts.push(`Invoice #${res.invoice.id} generated automatically.`);
+        else if (res?.invoice_error) parts.push(`(Invoice not generated: ${res.invoice_error})`);
+        if (res?.follow_up_booking)
+          parts.push(`Straw reaper follow-up booking #${res.follow_up_booking.id} created automatically.`);
+        setSuccess(parts.join(' '));
       });
       setCompletingJob(null);
       await loadJobs();
@@ -259,6 +335,11 @@ export default function WorkTracking() {
         const canComplete =
           isOperator &&
           (status === 'in progress' || status === 'in_progress' || status === 'started');
+        const canCollect =
+          isOperator &&
+          status === 'completed' &&
+          Boolean(row.invoice_id) &&
+          Number(row.invoice_balance ?? 0) > 0;
 
         return (
           <div className="row-actions">
@@ -284,6 +365,16 @@ export default function WorkTracking() {
                 onClick={() => openCompleteModal(row)}
               >
                 Complete
+              </Button>
+            )}
+            {canCollect && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={IndianRupee}
+                onClick={() => openCollectModal(row)}
+              >
+                Record Payment
               </Button>
             )}
             <button
@@ -394,8 +485,8 @@ export default function WorkTracking() {
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadJobs} />}
 
-      {!isFarmer && (
-        <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist">
+        {!isFarmer && (
           <button
             type="button"
             role="tab"
@@ -404,19 +495,106 @@ export default function WorkTracking() {
           >
             Assigned Jobs ({jobs.length})
           </button>
+        )}
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'confirmations' ? 'active' : ''}`}
+          onClick={() => setActiveTab('confirmations')}
+        >
+          {isFarmer ? `Work Confirmations (${confirmationRows.length})` : `Farmer Confirmations (${confirmationRows.length})`}
+        </button>
+        {isFarmer && (
           <button
             type="button"
             role="tab"
-            className={`tab-btn ${activeTab === 'confirmations' ? 'active' : ''}`}
-            onClick={() => setActiveTab('confirmations')}
+            className={`tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
+            onClick={() => setActiveTab('invoices')}
           >
-            Farmer Confirmations ({confirmationRows.length})
+            My Invoices ({jobs.filter((j) => j.invoice_id).length})
           </button>
-        </div>
-      )}
+        )}
+        {(isOperator || isFarmer) && (
+          <button
+            type="button"
+            role="tab"
+            className={`tab-btn ${activeTab === 'submissions' ? 'active' : ''}`}
+            onClick={() => setActiveTab('submissions')}
+          >
+            {isFarmer ? `My Payments (${submissions.length})` : `My Payment Submissions (${submissions.length})`}
+          </button>
+        )}
+      </div>
 
       <section className="card">
-        {activeTab === 'jobs' && !isFarmer ? (
+        {activeTab === 'invoices' && isFarmer ? (
+          <DataTable
+            columns={[
+              { key: 'invoice_number', label: 'Invoice #', render: (r) => <b>{r.invoice_number || `INV-${r.invoice_id}`}</b> },
+              { key: 'equipment_name', label: 'Equipment', render: (r) => r.equipment_name || '—' },
+              {
+                key: 'job_details',
+                label: 'Job Details',
+                render: (r) =>
+                  `${r.actual_hours ? `${r.actual_hours} hrs` : ''}${r.actual_hours && r.actual_area_acres ? ' · ' : ''}${r.actual_area_acres ? `${r.actual_area_acres} ac` : ''}` || '—',
+              },
+              { key: 'requested_date', label: 'Date', render: (r) => (r.requested_date ? String(r.requested_date).slice(0, 10) : '—') },
+              { key: 'invoice_total', label: 'Invoice Total', render: (r) => `₹${Number(r.invoice_total || 0).toFixed(2)}` },
+              { key: 'invoice_paid', label: 'Verified Paid', render: (r) => `₹${Number(r.invoice_paid || 0).toFixed(2)}` },
+              { key: 'invoice_balance', label: 'Outstanding', render: (r) => <b>₹{Number(r.invoice_balance || 0).toFixed(2)}</b> },
+              { key: 'invoice_status', label: 'Status', render: (r) => <StatusBadge status={r.invoice_status || 'unpaid'} /> },
+              {
+                key: 'actions',
+                label: 'Action',
+                render: (r) =>
+                  Number(r.invoice_balance || 0) > 0 ? (
+                    <Button variant="primary" size="sm" icon={IndianRupee} onClick={() => openCollectModal(r)}>
+                      Submit Payment
+                    </Button>
+                  ) : (
+                    'Paid'
+                  ),
+              },
+            ]}
+            rows={jobs.filter((j) => j.invoice_id)}
+            loading={loading}
+            emptyTitle="No invoices yet"
+            emptyDescription="Invoices appear here once completed work is confirmed."
+          />
+        ) : activeTab === 'submissions' && (isOperator || isFarmer) ? (
+          <DataTable
+            columns={[
+              { key: 'receipt_number', label: 'Payment ID', render: (r) => r.receipt_number || `#${r.id}` },
+              { key: 'farmer_name', label: 'Farmer', render: (r) => r.farmer_name || '—' },
+              { key: 'invoice_number', label: 'Invoice #', render: (r) => r.invoice_number || `INV-${r.invoice_id}` },
+              { key: 'amount', label: 'Amount', render: (r) => <b>₹{Number(r.amount || 0).toFixed(2)}</b> },
+              { key: 'payment_method', label: 'Method', render: (r) => String(r.payment_method || '').toUpperCase() },
+              { key: 'payment_date', label: 'Date', render: (r) => (r.payment_date ? String(r.payment_date).slice(0, 10) : '—') },
+              { key: 'transaction_id', label: 'Transaction Ref', render: (r) => r.transaction_id || '—' },
+              {
+                key: 'verification_status',
+                label: 'Status',
+                render: (r) => {
+                  const st = String(r.verification_status || 'pending_verification').toLowerCase();
+                  const lbl =
+                    st === 'pending_verification'
+                      ? 'Pending Verification'
+                      : st === 'rejected'
+                      ? 'Rejected'
+                      : st === 'reversed'
+                      ? 'Reversed'
+                      : 'Verified';
+                  return <StatusBadge status={lbl} />;
+                },
+              },
+              { key: 'rejection_reason', label: 'Rejection Reason', render: (r) => r.rejection_reason || '—' },
+            ]}
+            rows={submissions}
+            loading={loading}
+            emptyTitle="No payment submissions yet"
+            emptyDescription="Submit cash or UPI collections from completed jobs with an outstanding balance."
+          />
+        ) : activeTab === 'jobs' && !isFarmer ? (
           <DataTable
             columns={jobColumns}
             rows={jobs}
@@ -714,6 +892,115 @@ export default function WorkTracking() {
                 />
               )}
           </div>
+        )}
+      </Modal>
+
+      {/* Operator Record Payment Collected Modal */}
+      <Modal
+        isOpen={Boolean(collectingJob)}
+        title="Record Payment Collected"
+        subtitle="Submissions remain Pending Verification until Admin approves them."
+        onClose={() => !submittingPay && setCollectingJob(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setCollectingJob(null)} disabled={submittingPay}>
+              Cancel
+            </Button>
+            <Button type="submit" form="op-collect-pay-form" variant="primary" disabled={submittingPay}>
+              {submittingPay ? 'Submitting...' : 'Submit for Verification'}
+            </Button>
+          </>
+        }
+      >
+        {collectingJob && (
+          <form id="op-collect-pay-form" onSubmit={handleSubmitPayment} noValidate>
+            {payError && (
+              <div style={{ marginBottom: 14 }}>
+                <ErrorBanner message={payError} onClose={() => setPayError('')} />
+              </div>
+            )}
+            <div className="detail-grid" style={{ marginBottom: 16 }}>
+              <div className="detail-item">
+                <span className="detail-label">Farmer</span>
+                <span className="detail-value">{collectingJob.farmer_name || '—'}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label">Equipment</span>
+                <span className="detail-value">{collectingJob.equipment_name || '—'}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label">Job / Invoice</span>
+                <span className="detail-value">
+                  #{collectingJob.work_log_id || collectingJob.booking_id} · {collectingJob.invoice_number || `INV-${collectingJob.invoice_id}`}
+                </span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label">Invoice Total</span>
+                <span className="detail-value">₹{Number(collectingJob.invoice_total || 0).toFixed(2)}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label">Verified Paid</span>
+                <span className="detail-value">₹{Number(collectingJob.invoice_paid || 0).toFixed(2)}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label">Remaining Balance</span>
+                <span className="detail-value"><b>₹{Number(collectingJob.invoice_balance || 0).toFixed(2)}</b></span>
+              </div>
+            </div>
+            <div className="form-grid">
+              <InputField
+                label="Payment Amount (₹) *"
+                name="op_pay_amount"
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={payForm.amount}
+                onChange={(e) => setPayForm((p) => ({ ...p, amount: e.target.value }))}
+                required
+                disabled={submittingPay}
+              />
+              <InputField
+                label="Payment Method *"
+                name="op_pay_method"
+                as="select"
+                options={[
+                  { value: 'cash', label: 'Cash' },
+                  { value: 'upi', label: 'UPI' },
+                ]}
+                value={payForm.payment_method}
+                onChange={(e) => setPayForm((p) => ({ ...p, payment_method: e.target.value }))}
+                disabled={submittingPay}
+              />
+              {payForm.payment_method === 'upi' && (
+                <InputField
+                  label="UPI Transaction / UTR Reference *"
+                  name="op_pay_ref"
+                  value={payForm.transaction_id}
+                  onChange={(e) => setPayForm((p) => ({ ...p, transaction_id: e.target.value }))}
+                  required
+                  fullWidth
+                  disabled={submittingPay}
+                />
+              )}
+              <InputField
+                label="Payment Proof URL (Optional)"
+                name="op_pay_proof"
+                value={payForm.proof_url}
+                onChange={(e) => setPayForm((p) => ({ ...p, proof_url: e.target.value }))}
+                fullWidth
+                disabled={submittingPay}
+              />
+              <InputField
+                label="Notes (Optional)"
+                name="op_pay_notes"
+                as="textarea"
+                value={payForm.notes}
+                onChange={(e) => setPayForm((p) => ({ ...p, notes: e.target.value }))}
+                fullWidth
+                disabled={submittingPay}
+              />
+            </div>
+          </form>
         )}
       </Modal>
     </div>

@@ -15,6 +15,7 @@ export const CROP_OPTIONS = [
 
 export const REQUEST_SOURCES = [
   { value: 'phone', label: 'Phone' },
+  { value: 'voice', label: 'AI Voice' },
   { value: 'missed_call', label: 'Missed Call' },
   { value: 'whatsapp', label: 'WhatsApp' },
   { value: 'walk_in', label: 'Walk-in' },

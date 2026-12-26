@@ -1,25 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   CalendarDays,
   ClipboardList,
   RefreshCw,
+  Timer,
   Tractor,
   UserCheck,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
+import DashboardCard from '../components/DashboardCard';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import RainfallPanel from '../components/RainfallPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import { formatLabel } from '../config/bookingOptions';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
 import {
   bookingsApi,
-  operatorsApi,
   schedulingApi,
   villagesApi,
 } from '../services/api';
@@ -28,21 +29,59 @@ function getId(item) {
   return item?.id ?? item?._id;
 }
 
+function toLocalDateTimeInput(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  const hh = String(dateObj.getHours()).padStart(2, '0');
+  const mm = String(dateObj.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+}
+
+function formatDateTimeIST(value) {
+  if (!value) return '—';
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return String(value);
+  return dt.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function simpleEquipmentName(row) {
+  const type = row?.equipment_type || row?.type;
+  if (type) return formatLabel(type);
+  return row?.equipment_name || row?.name || '—';
+}
+
 export default function Scheduling() {
   const { role } = useAuth();
   const canApprovePriority = role === ROLES.ADMIN || role === ROLES.MANAGER;
 
   const [selectedDate, setSelectedDate] = useState('');
   const [schedule, setSchedule] = useState([]);
-  const [availability, setAvailability] = useState([]);
-  const [conflicts, setConflicts] = useState([]);
+  const [assignEquipmentOptions, setAssignEquipmentOptions] = useState([]);
+  const [assignEquipmentLoading, setAssignEquipmentLoading] = useState(false);
   const [pendingBookings, setPendingBookings] = useState([]);
   const [operators, setOperators] = useState([]);
+  const [operatorPool, setOperatorPool] = useState(null);
+  const [fleetSummary, setFleetSummary] = useState([]);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [summaryError, setSummaryError] = useState('');
   const [villages, setVillages] = useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const inFlightRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
   // Assignment modal state
   const [assigningBooking, setAssigningBooking] = useState(null);
@@ -65,93 +104,199 @@ export default function Scheduling() {
   const [priorityError, setPriorityError] = useState('');
   const [prioritySaving, setPrioritySaving] = useState(false);
 
-  const loadAll = useCallback(async (dateValue) => {
-    setLoading(true);
-    setError('');
+  const loadAll = useCallback(async (dateValue, { silent = false } = {}) => {
+    if (silent && inFlightRef.current) return;
+    const seq = ++requestSeqRef.current;
+    inFlightRef.current = true;
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setError('');
+    }
     const dateParams = dateValue ? { date: dateValue } : undefined;
     try {
-      const [schedRes, availRes, conflictRes, pendingRes, opRes, villageRes] =
+      const [schedRes, pendingRes, opRes, summaryRes, villageRes] =
         await Promise.all([
           schedulingApi.getSchedule(dateParams),
-          schedulingApi.getAvailability(dateParams),
-          schedulingApi.getConflicts(dateParams).catch(() => []),
-          bookingsApi.listPending().catch(() => []),
-          operatorsApi.list().catch(() => []),
-          villagesApi.list().catch(() => []),
+          bookingsApi.listPending(),
+          schedulingApi.getAvailableOperators(dateParams),
+          schedulingApi.getSummary(dateParams).catch((err) => {
+            if (mountedRef.current && seq === requestSeqRef.current) {
+              setSummaryError(
+                err?.message || 'Failed to refresh live availability statistics. Showing last loaded values.'
+              );
+            }
+            return null;
+          }),
+          villagesApi.list(),
         ]);
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
       setSchedule(schedRes);
-      setAvailability(availRes);
-      setConflicts(conflictRes);
       setPendingBookings(pendingRes);
       setOperators(opRes);
       setVillages(villageRes);
+      if (summaryRes) {
+        setFleetSummary(Array.isArray(summaryRes.fleet) ? summaryRes.fleet : []);
+        setOperatorPool(summaryRes.operators || null);
+        setLastUpdated(summaryRes.updated_at ? new Date(summaryRes.updated_at) : new Date());
+        setSummaryError('');
+      }
+      setError('');
     } catch (err) {
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
       setError(err?.message || 'Failed to load scheduling data.');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        inFlightRef.current = false;
+        if (mountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
     }
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const dateParams = selectedDate ? { date: selectedDate } : undefined;
-    Promise.all([
-      schedulingApi.getSchedule(dateParams),
-      schedulingApi.getAvailability(dateParams),
-      schedulingApi.getConflicts(dateParams).catch(() => []),
-      bookingsApi.listPending().catch(() => []),
-      operatorsApi.list().catch(() => []),
-      villagesApi.list().catch(() => []),
-    ])
-      .then(([schedRes, availRes, conflictRes, pendingRes, opRes, villageRes]) => {
-        if (!active) return;
-        setSchedule(schedRes);
-        setAvailability(availRes);
-        setConflicts(conflictRes);
-        setPendingBookings(pendingRes);
-        setOperators(opRes);
-        setVillages(villageRes);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err?.message || 'Failed to load scheduling data.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    mountedRef.current = true;
     return () => {
-      active = false;
+      mountedRef.current = false;
     };
-  }, [selectedDate]);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadAll(selectedDate);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [selectedDate, loadAll]);
+
+  // Automatic polling every 30 seconds while page is visible & mounted
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      if (document.hidden) return;
+      loadAll(selectedDate, { silent: true });
+    }, 30_000);
+    return () => clearInterval(intervalId);
+  }, [selectedDate, loadAll]);
 
   const openAssignModal = (booking) => {
+    const now = new Date();
+    const minStart = new Date(now.getTime() + 5 * 60_000);
+    let startTime = toLocalDateTimeInput(minStart);
+    if (booking.requested_date) {
+      const candidate = new Date(`${String(booking.requested_date).slice(0, 10)}T08:00`);
+      if (!Number.isNaN(candidate.getTime()) && candidate.getTime() > now.getTime()) {
+        startTime = toLocalDateTimeInput(candidate);
+      }
+    }
+    const endDate = new Date(new Date(startTime).getTime() + 4 * 60 * 60_000);
+    const endTime = toLocalDateTimeInput(endDate);
+
     setAssigningBooking(booking);
     setAssignForm({
       equipment_id: '',
       operator_id: '',
-      start_time: booking.requested_date
-        ? `${String(booking.requested_date).slice(0, 10)}T08:00`
-        : '',
-      end_time: booking.requested_date
-        ? `${String(booking.requested_date).slice(0, 10)}T12:00`
-        : '',
+      start_time: startTime,
+      end_time: endTime,
       travel_from_village_id: '',
       travel_time_minutes: '',
     });
+    setAssignEquipmentOptions([]);
     setAssignErrors({});
     setAssignError('');
+    schedulingApi
+      .getAvailableOperators({ start_time: startTime, end_time: endTime })
+      .then((list) => setOperators(list))
+      .catch(() => {});
   };
+
+  // Auto-fetch matching-type & available equipment whenever booking, date, start time, or end time changes
+  useEffect(() => {
+    if (!assigningBooking) return;
+    let active = true;
+    const eqType = assigningBooking.equipment_type;
+    const hasValidWindow =
+      Boolean(assignForm.start_time && assignForm.end_time) &&
+      new Date(assignForm.end_time) > new Date(assignForm.start_time);
+
+    if (!eqType || !hasValidWindow) {
+      const clearTimer = setTimeout(() => {
+        if (!active) return;
+        setAssignEquipmentOptions([]);
+        setAssignEquipmentLoading(false);
+        setAssignForm((prev) => (prev.equipment_id ? { ...prev, equipment_id: '' } : prev));
+      }, 0);
+      return () => {
+        active = false;
+        clearTimeout(clearTimer);
+      };
+    }
+
+    const fetchTimer = setTimeout(() => {
+      if (!active) return;
+      setAssignEquipmentLoading(true);
+      schedulingApi
+        .getAvailability({
+          date: selectedDate || undefined,
+          start_time: assignForm.start_time,
+          end_time: assignForm.end_time,
+          equipment_type: eqType,
+        })
+        .then((list) => {
+          if (!active) return;
+          // Keep only machines matching the booking's exact equipment_type
+          const matching = list.filter((e) => e.equipment_type === eqType);
+          setAssignEquipmentOptions(matching);
+          setAssignForm((prev) => {
+            const stillValid = matching.some((e) => String(getId(e)) === prev.equipment_id);
+            return {
+              ...prev,
+              equipment_id: stillValid
+                ? prev.equipment_id
+                : matching[0]
+                ? String(getId(matching[0]))
+                : '',
+            };
+          });
+        })
+        .catch(() => {
+          if (!active) return;
+          setAssignEquipmentOptions([]);
+          setAssignForm((prev) => (prev.equipment_id ? { ...prev, equipment_id: '' } : prev));
+        })
+        .finally(() => {
+          if (active) setAssignEquipmentLoading(false);
+        });
+    }, 0);
+
+    return () => {
+      active = false;
+      clearTimeout(fetchTimer);
+    };
+  }, [assigningBooking, selectedDate, assignForm.start_time, assignForm.end_time]);
+
+  const noOperatorsAvailable =
+    !loading &&
+    operators.length === 0;
 
   const validateAssign = () => {
     const errors = {};
-    if (!assignForm.equipment_id) errors.equipment_id = 'Select equipment.';
-    if (!assignForm.operator_id) errors.operator_id = 'Select an operator.';
-    if (!assignForm.start_time) errors.start_time = 'Select start time.';
-    if (!assignForm.end_time) errors.end_time = 'Select end time.';
-    if (
+    if (!assignForm.equipment_id) errors.equipment_id = 'No matching available equipment for this slot.';
+    if (noOperatorsAvailable) {
+      errors.operator_id =
+        'No operators are currently available. Wait until an operator completes or cancels a job.';
+    }
+    if (!assignForm.start_time) {
+      errors.start_time = 'Select start time.';
+    } else if (new Date(assignForm.start_time).getTime() < Date.now() - 60_000) {
+      errors.start_time = 'Start time cannot be in the past.';
+    }
+    if (!assignForm.end_time) {
+      errors.end_time = 'Select end time.';
+    } else if (
       assignForm.start_time &&
-      assignForm.end_time &&
-      assignForm.end_time <= assignForm.start_time
+      new Date(assignForm.end_time) <= new Date(assignForm.start_time)
     ) {
       errors.end_time = 'End time must be after start time.';
     }
@@ -170,7 +315,7 @@ export default function Scheduling() {
     try {
       await schedulingApi.assign(getId(assigningBooking), {
         equipment_id: assignForm.equipment_id,
-        operator_id: assignForm.operator_id,
+        operator_id: assignForm.operator_id || undefined,
         start_time: assignForm.start_time,
         end_time: assignForm.end_time,
         travel_from_village_id: assignForm.travel_from_village_id || undefined,
@@ -231,18 +376,18 @@ export default function Scheduling() {
     {
       key: 'queue_order',
       label: 'Order',
-      render: (row) =>
-        row.queue_position ?? row.booking_order ? `#${row.queue_position ?? row.booking_order}` : '—',
+      render: (row, idx) =>
+        row.queue_position ?? row.booking_order ? `#${row.queue_position ?? row.booking_order}` : `#${(idx ?? 0) + 1}`,
     },
     {
       key: 'equipment',
       label: 'Equipment',
-      render: (row) => row.equipment_name || row.equipment?.name || row.equipment_type || '—',
+      render: (row) => simpleEquipmentName(row),
     },
     {
       key: 'operator',
       label: 'Operator',
-      render: (row) => row.operator_name || row.operator?.name || '—',
+      render: (row) => row.operator_name || row.operator?.name || 'Auto-assigned',
     },
     {
       key: 'farmer',
@@ -257,12 +402,12 @@ export default function Scheduling() {
     {
       key: 'start_time',
       label: 'Start Time',
-      render: (row) => row.start_time || '—',
+      render: (row) => formatDateTimeIST(row.start_time),
     },
     {
       key: 'end_time',
       label: 'End Time',
-      render: (row) => row.end_time || '—',
+      render: (row) => formatDateTimeIST(row.end_time),
     },
     {
       key: 'travel_time',
@@ -281,34 +426,41 @@ export default function Scheduling() {
 
   const availabilityColumns = [
     {
-      key: 'name',
+      key: 'label',
       label: 'Equipment',
-      render: (row) => row.name || row.equipment_name || '—',
+      render: (row) =>
+        row.label ||
+        (row.equipment_type === 'tractor'
+          ? 'Tractor + Rotavator'
+          : formatLabel(row.equipment_type)),
     },
     {
-      key: 'type',
-      label: 'Type',
-      render: (row) => row.type || row.equipment_type || '—',
-    },
-    {
-      key: 'status',
-      label: 'Backend Availability',
+      key: 'available',
+      label: 'Available',
       render: (row) => {
-        const isAvailable =
-          row.is_available === true ||
-          String(row.availability_status || row.status || '').toLowerCase() === 'available';
+        const count = Number(row.available ?? 0);
         return (
           <StatusBadge
-            status={row.availability_status || row.status || (isAvailable ? 'Available' : 'Unavailable')}
-            variant={isAvailable ? 'success' : 'danger'}
+            status={`${count} available`}
+            variant={count > 0 ? 'success' : 'danger'}
           />
         );
       },
     },
     {
-      key: 'reason',
-      label: 'Note',
-      render: (row) => row.unavailable_reason || row.note || '—',
+      key: 'busy',
+      label: 'Busy',
+      render: (row) => Number(row.busy ?? 0),
+    },
+    {
+      key: 'maintenance',
+      label: 'Maintenance',
+      render: (row) => Number(row.maintenance ?? 0),
+    },
+    {
+      key: 'total',
+      label: 'Total',
+      render: (row) => Number(row.total ?? 0),
     },
   ];
 
@@ -332,7 +484,12 @@ export default function Scheduling() {
     {
       key: 'equipment_type',
       label: 'Requested Type',
-      render: (row) => row.equipment_type || row.equipmentType || '—',
+      render: (row) => formatLabel(row.equipment_type || row.equipmentType),
+    },
+    {
+      key: 'area_acres',
+      label: 'Area (Acres)',
+      render: (row) => (row.area_acres != null ? `${row.area_acres} ac` : '—'),
     },
     {
       key: 'priority',
@@ -383,6 +540,12 @@ export default function Scheduling() {
                 variant="secondary"
                 size="sm"
                 icon={UserCheck}
+                disabled={noOperatorsAvailable}
+                title={
+                  noOperatorsAvailable
+                    ? 'Cannot schedule: no operators are currently available'
+                    : 'Assign equipment and operator'
+                }
                 onClick={() => openAssignModal(row)}
               >
                 Assign
@@ -394,28 +557,20 @@ export default function Scheduling() {
     },
   ];
 
-  const conflictColumns = [
-    { key: 'type', label: 'Conflict Type', render: (row) => row.type || 'Overlap' },
-    { key: 'equipment', label: 'Equipment', render: (row) => row.equipment_name || row.equipment || '—' },
-    { key: 'operator', label: 'Operator', render: (row) => row.operator_name || row.operator || '—' },
-    { key: 'message', label: 'Details', render: (row) => row.message || row.description || '—' },
-  ];
-
-  // Equipment options come strictly from backend availability API
-  const equipmentOptions = availability.map((item) => {
-    const label = item.name || item.equipment_name || `Equipment ${getId(item)}`;
-    const statusText = item.availability_status || item.status || '';
+  // Assign modal dropdown shows unique machines as `name (code)` using equipment ID as value
+  const equipmentOptions = assignEquipmentOptions.map((item) => {
+    const name = item?.name || simpleEquipmentName(item);
     return {
       value: String(getId(item)),
-      label: statusText ? `${label} — ${statusText}` : label,
+      label: item?.code ? `${name} (${item.code})` : name,
     };
   });
 
+  const nowMin = toLocalDateTimeInput(new Date());
+
   const operatorOptions = operators.map((op) => ({
     value: String(getId(op)),
-    label: op.availability_status
-      ? `${op.name} (${op.availability_status})`
-      : op.name,
+    label: `${op.name} — Available`,
   }));
 
   return (
@@ -432,13 +587,18 @@ export default function Scheduling() {
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
             />
+            {lastUpdated && (
+              <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>
+                Updated {lastUpdated.toLocaleTimeString('en-IN', { hour12: true })}
+              </span>
+            )}
             <Button
               variant="outline"
               icon={RefreshCw}
               onClick={() => loadAll(selectedDate)}
-              disabled={loading}
+              disabled={loading || refreshing}
             >
-              Refresh
+              {loading || refreshing ? 'Refreshing...' : 'Refresh'}
             </Button>
           </>
         }
@@ -448,6 +608,50 @@ export default function Scheduling() {
       {error && !loading && (
         <ErrorBanner message={error} onRetry={() => loadAll(selectedDate)} />
       )}
+      {summaryError && !error && (
+        <ErrorBanner message={summaryError} onRetry={() => loadAll(selectedDate)} />
+      )}
+
+      {noOperatorsAvailable && !error && (
+        <ErrorBanner
+          message="No operators are currently available. Scheduling is paused until an operator completes or cancels an assigned job."
+        />
+      )}
+
+      <div className="stats-grid">
+        {fleetSummary.map((item) => (
+          <DashboardCard
+            key={item.equipment_type}
+            title={
+              item.label ||
+              (item.equipment_type === 'tractor'
+                ? 'Tractor + Rotavator'
+                : formatLabel(item.equipment_type))
+            }
+            value={`${item.available} / ${item.total}`}
+            helper={`${item.busy} busy · ${item.maintenance ?? 0} maint.`}
+            icon={Tractor}
+          />
+        ))}
+        <DashboardCard
+          title="Operators Available"
+          value={
+            operatorPool
+              ? `${operatorPool.available_operators} / ${operatorPool.total_operators}`
+              : loading
+              ? '...'
+              : '—'
+          }
+          helper={
+            operatorPool
+              ? `${operatorPool.busy_operators} currently assigned`
+              : loading
+              ? 'Loading availability...'
+              : 'Unavailable'
+          }
+          icon={Timer}
+        />
+      </div>
 
       {/* Main Dispatch Schedule */}
       <section className="card">
@@ -475,7 +679,7 @@ export default function Scheduling() {
           <div>
             <h3 className="card-title">Pending Bookings (Fair Scheduling Queue)</h3>
             <p className="card-subtitle">
-              Displayed transparently in backend queue order with any approved group rate or priority
+              Order: 1) Manual Priority → 2) Nearest Requested Date → 3) Largest Area (Acres)
             </p>
           </div>
         </div>
@@ -500,28 +704,11 @@ export default function Scheduling() {
           </div>
           <DataTable
             columns={availabilityColumns}
-            rows={availability}
+            rows={fleetSummary}
             loading={loading}
             emptyIcon={Tractor}
             emptyTitle="No availability data"
             emptyDescription="Connect the availability API to view available and unavailable equipment."
-          />
-        </section>
-
-        <section className="card">
-          <div className="card-header">
-            <div>
-              <h3 className="card-title">Scheduling Conflicts</h3>
-              <p className="card-subtitle">Detected by backend conflict checks</p>
-            </div>
-          </div>
-          <DataTable
-            columns={conflictColumns}
-            rows={conflicts}
-            loading={loading}
-            emptyIcon={AlertTriangle}
-            emptyTitle="No conflicts reported"
-            emptyDescription="Any overlapping assignments returned by the backend will appear here."
           />
         </section>
       </div>
@@ -552,7 +739,7 @@ export default function Scheduling() {
               type="submit"
               form="assign-form"
               variant="primary"
-              disabled={assignSubmitting}
+              disabled={assignSubmitting || noOperatorsAvailable}
             >
               {assignSubmitting ? 'Assigning...' : 'Confirm Assignment'}
             </Button>
@@ -560,6 +747,11 @@ export default function Scheduling() {
         }
       >
         <form id="assign-form" onSubmit={handleAssignSubmit} noValidate>
+          {noOperatorsAvailable && !assignError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message="No operators are currently available. You cannot schedule this booking until an operator becomes free." />
+            </div>
+          )}
           {assignError && (
             <div style={{ marginBottom: 14 }}>
               <ErrorBanner
@@ -570,10 +762,28 @@ export default function Scheduling() {
           )}
           <div className="form-grid">
             <InputField
-              label="Equipment"
+              label="Farmer"
+              name="assign_farmer_name"
+              value={assigningBooking?.farmer_name || assigningBooking?.farmer?.name || '—'}
+              readOnly
+              disabled
+            />
+            <InputField
+              label="Village"
+              name="assign_village_name"
+              value={assigningBooking?.village_name || assigningBooking?.village?.name || '—'}
+              readOnly
+              disabled
+            />
+            <InputField
+              label="Equipment (Auto-selected)"
               name="equipment_id"
               as="select"
-              placeholder="Select equipment"
+              placeholder={
+                assignEquipmentLoading
+                  ? 'Checking available machines...'
+                  : 'Select equipment'
+              }
               options={equipmentOptions}
               value={assignForm.equipment_id}
               onChange={(e) => {
@@ -581,15 +791,25 @@ export default function Scheduling() {
                 setAssignErrors((p) => ({ ...p, equipment_id: '' }));
               }}
               error={assignErrors.equipment_id}
-              helperText="Availability is validated by the backend on submit."
+              helperText={
+                assignEquipmentLoading
+                  ? `Checking available ${formatLabel(assigningBooking?.equipment_type)} for this time slot...`
+                  : assignEquipmentOptions.length === 0
+                  ? `0 ${formatLabel(assigningBooking?.equipment_type)} available for this time slot.`
+                  : `${assignEquipmentOptions.length} ${formatLabel(assigningBooking?.equipment_type)} available for this time slot (auto-selected).`
+              }
               required
-              disabled={assignSubmitting}
+              disabled={assignSubmitting || assignEquipmentLoading}
             />
             <InputField
-              label="Operator"
+              label="Operator (Auto-assigned if blank)"
               name="operator_id"
               as="select"
-              placeholder="Select operator"
+              placeholder={
+                operators.length === 0
+                  ? 'No free operators available'
+                  : 'Auto-assign free operator'
+              }
               options={operatorOptions}
               value={assignForm.operator_id}
               onChange={(e) => {
@@ -597,13 +817,18 @@ export default function Scheduling() {
                 setAssignErrors((p) => ({ ...p, operator_id: '' }));
               }}
               error={assignErrors.operator_id}
-              required
+              helperText={
+                operatorPool
+                  ? `${operatorPool.available_operators} of ${operatorPool.total_operators} operators currently available.`
+                  : 'Loading operator availability...'
+              }
               disabled={assignSubmitting}
             />
             <InputField
               label="Start Time"
               name="start_time"
               type="datetime-local"
+              min={nowMin}
               value={assignForm.start_time}
               onChange={(e) => {
                 setAssignForm((p) => ({ ...p, start_time: e.target.value }));
@@ -617,6 +842,7 @@ export default function Scheduling() {
               label="End Time"
               name="end_time"
               type="datetime-local"
+              min={assignForm.start_time || nowMin}
               value={assignForm.end_time}
               onChange={(e) => {
                 setAssignForm((p) => ({ ...p, end_time: e.target.value }));

@@ -1,4 +1,6 @@
 import pool from '../config/db.js';
+import { generateBookingInvoice } from './billing.service.js';
+import { notifyFarmerEvent } from './whatsapp.service.js';
 
 const err = (message, statusCode = 409) =>
   Object.assign(new Error(message), { statusCode });
@@ -46,6 +48,12 @@ export async function listWorkLogs(user) {
            w.photo_url,
            COALESCE(w.farmer_confirmed, FALSE) AS farmer_confirmed,
            w.completed_at,
+           i.id AS invoice_id,
+           i.invoice_number,
+           i.total_amount AS invoice_total,
+           i.paid_amount AS invoice_paid,
+           i.balance_amount AS invoice_balance,
+           i.status AS invoice_status,
            CASE
              WHEN w.completed_at IS NOT NULL THEN 'completed'
              WHEN w.id IS NOT NULL THEN 'in_progress'
@@ -55,6 +63,7 @@ export async function listWorkLogs(user) {
     LEFT JOIN booking_assignments ba
       ON ba.booking_id = b.id AND ba.status <> 'cancelled'
     LEFT JOIN work_logs w ON w.booking_id = b.id
+    LEFT JOIN invoices i ON i.booking_id = b.id AND i.status NOT IN ('cancelled', 'draft')
     LEFT JOIN equipment e ON e.id = ba.equipment_id
     LEFT JOIN operators o ON o.id = ba.operator_id
     LEFT JOIN users ou ON ou.id = o.user_id
@@ -227,7 +236,18 @@ export async function completeWork(bookingId, userId) {
       [bookingId]
     );
     await c.query(
-      'UPDATE equipment SET meter_reading=GREATEST(meter_reading,$1),status=CASE WHEN status=\'maintenance\' THEN status ELSE \'available\' END WHERE id=$2',
+      `UPDATE equipment
+       SET meter_reading = GREATEST(meter_reading, $1),
+           status = CASE
+             WHEN status = 'maintenance' THEN status
+             WHEN EXISTS (
+               SELECT 1 FROM booking_assignments
+               WHERE equipment_id = $2
+                 AND status IN ('assigned', 'en_route', 'in_progress')
+             ) THEN 'booked'
+             ELSE 'available'
+           END
+       WHERE id = $2`,
       [w.rows[0].end_meter, a.equipment_id]
     );
 
@@ -259,9 +279,9 @@ export async function completeWork(bookingId, userId) {
           await c.query(
             `INSERT INTO bookings (
                farmer_id, village_id, area_acres, equipment_type, crop,
-               requested_date, request_source, status, notes, parent_booking_id
+               requested_date, status, notes, parent_booking_id
              )
-             VALUES ($1,$2,$3,'straw_reaper',$4,$5,$6,'pending',$7,$8)
+             VALUES ($1,$2,$3,'straw_reaper',$4,$5,'pending',$6,$7)
              RETURNING *`,
             [
               bkRow.farmer_id,
@@ -269,7 +289,6 @@ export async function completeWork(bookingId, userId) {
               w.rows[0].actual_area_acres ?? bkRow.area_acres ?? null,
               bkRow.crop || null,
               followDate,
-              bkRow.request_source || 'phone',
               `Auto follow-up after combine harvester booking #${bookingId}`,
               bookingId,
             ]
@@ -286,10 +305,61 @@ export async function completeWork(bookingId, userId) {
     }
 
     await c.query('COMMIT');
+
+    // Automatically generate invoice as soon as work is completed.
+    let invoice = null;
+    let invoice_error = null;
+    try {
+      invoice = await generateBookingInvoice(bookingId, {
+        auto_generated: true,
+        performed_by: userId,
+      });
+    } catch (invErr) {
+      invoice_error = invErr?.message || 'Could not auto-generate invoice.';
+    }
+
     const finalLog = await getWorkLog(bookingId);
-    return followUpBooking
-      ? { ...finalLog, follow_up_booking: followUpBooking }
-      : finalLog;
+
+    // Event D: Notify farmer that work is completed and request confirmation (non-blocking).
+    try {
+      const bMeta = (
+        await pool.query(
+          `SELECT b.id, b.farmer_id, b.equipment_type, u.name AS farmer_name, u.phone
+           FROM bookings b
+           JOIN farmers f ON f.id = b.farmer_id
+           JOIN users u ON u.id = f.user_id
+           WHERE b.id = $1`,
+          [bookingId]
+        )
+      ).rows[0];
+      if (bMeta) {
+        const parts = [];
+        if (finalLog?.actual_area_acres != null) parts.push(`${finalLog.actual_area_acres} acres`);
+        if (finalLog?.actual_hours != null) parts.push(`${finalLog.actual_hours} hrs`);
+        await notifyFarmerEvent({
+          eventType: 'work_completion',
+          farmerId: bMeta.farmer_id,
+          bookingId: bMeta.id,
+          idempotencyKey: `work_completion:booking:${bMeta.id}`,
+          data: {
+            farmer_name: bMeta.farmer_name,
+            phone: bMeta.phone,
+            booking_id: bMeta.id,
+            equipment_type: bMeta.equipment_type,
+            completed_summary: parts.length ? parts.join(', ') : 'Completed',
+          },
+        });
+      }
+    } catch (notifErr) {
+      console.error('[WhatsApp] Work completion notification skipped:', notifErr?.message);
+    }
+
+    return {
+      ...finalLog,
+      ...(invoice ? { invoice } : {}),
+      ...(invoice_error ? { invoice_error } : {}),
+      ...(followUpBooking ? { follow_up_booking: followUpBooking } : {}),
+    };
   } catch (e) {
     await c.query('ROLLBACK');
     throw e;
@@ -298,12 +368,26 @@ export async function completeWork(bookingId, userId) {
   }
 }
 
-export async function confirmWork(bookingId) {
+export async function confirmWork(bookingId, userId = null) {
   const r = await pool.query(
     'UPDATE work_logs SET farmer_confirmed=true WHERE booking_id=$1 AND completed_at IS NOT NULL RETURNING *',
     [bookingId]
   );
-  return r.rows[0] || null;
+  const confirmed = r.rows[0] || null;
+  if (!confirmed) return null;
+
+  // Automatically generate invoice on confirmation if not already created during completion.
+  let invoice = null;
+  try {
+    invoice = await generateBookingInvoice(bookingId, {
+      auto_generated: true,
+      performed_by: userId,
+    });
+  } catch {
+    // Already exists or missing billing data — safe to skip
+  }
+
+  return invoice ? { ...confirmed, invoice } : confirmed;
 }
 
 export async function farmerOwnsBooking(bookingId, userId) {

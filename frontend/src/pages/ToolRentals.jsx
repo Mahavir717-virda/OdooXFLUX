@@ -8,7 +8,10 @@ import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import { useAuth } from '../context/AuthContext';
+import { ROLES } from '../config/roles';
 import { farmersApi, toolRentalsApi } from '../services/api';
+import axios from "axios"
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -32,6 +35,8 @@ const EMPTY_RETURN = {
 };
 
 export default function ToolRentals() {
+  const { role } = useAuth();
+  const canManage = role === ROLES.ADMIN || role === ROLES.MANAGER;
   const [tools, setTools] = useState([]);
   const [rentals, setRentals] = useState([]);
   const [farmers, setFarmers] = useState([]);
@@ -61,7 +66,7 @@ export default function ToolRentals() {
       const [toolList, rentalList, farmerList] = await Promise.all([
         toolRentalsApi.listTools(),
         toolRentalsApi.listRentals(),
-        farmersApi.list().catch(() => []),
+        canManage ? farmersApi.list().catch(() => []) : Promise.resolve([]),
       ]);
       setTools(toolList);
       setRentals(rentalList);
@@ -71,14 +76,14 @@ export default function ToolRentals() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManage]);
 
   useEffect(() => {
     let active = true;
     Promise.all([
       toolRentalsApi.listTools(),
       toolRentalsApi.listRentals(),
-      farmersApi.list().catch(() => []),
+      canManage ? farmersApi.list().catch(() => []) : Promise.resolve([]),
     ])
       .then(([toolList, rentalList, farmerList]) => {
         if (!active) return;
@@ -96,7 +101,7 @@ export default function ToolRentals() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [canManage]);
 
   const availableTools = useMemo(
     () =>
@@ -118,6 +123,12 @@ export default function ToolRentals() {
           s === 'overdue'
         );
       }),
+    [rentals]
+  );
+
+  const returnedRentals = useMemo(
+    () =>
+      rentals.filter((r) => String(r.status || '').toLowerCase() === 'returned'),
     [rentals]
   );
 
@@ -272,20 +283,24 @@ export default function ToolRentals() {
       label: 'Status',
       render: (row) => <StatusBadge status={row.status || 'Available'} />,
     },
-    {
-      key: 'actions',
-      label: 'Action',
-      render: (row) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={ArrowRightLeft}
-          onClick={() => openCheckout(row)}
-        >
-          Checkout
-        </Button>
-      ),
-    },
+    ...(canManage
+      ? [
+        {
+          key: 'actions',
+          label: 'Action',
+          render: (row) => (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={ArrowRightLeft}
+              onClick={() => openCheckout(row)}
+            >
+              Checkout
+            </Button>
+          ),
+        },
+      ]
+      : []),
   ];
 
   const rentalColumns = [
@@ -324,21 +339,27 @@ export default function ToolRentals() {
       label: 'Status',
       render: (row) => <StatusBadge status={row.status || 'Rented'} />,
     },
-    {
-      key: 'actions',
-      label: 'Action',
-      render: (row) => (
-        <Button
-          variant="primary"
-          size="sm"
-          icon={RotateCcw}
-          onClick={() => openReturn(row)}
-        >
-          Record Return
-        </Button>
-      ),
-    },
+    ...(canManage
+      ? [
+        {
+          key: 'actions',
+          label: 'Action',
+          render: (row) => (
+            <Button
+              variant="primary"
+              size="sm"
+              icon={RotateCcw}
+              onClick={() => openReturn(row)}
+            >
+              Record Return
+            </Button>
+          ),
+        },
+      ]
+      : []),
   ];
+
+  const returnedColumns = rentalColumns.filter((c) => c.key !== 'actions');
 
   const toolOptions = availableTools.map((t) => ({
     value: String(getId(t)),
@@ -360,9 +381,11 @@ export default function ToolRentals() {
             <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
               Refresh
             </Button>
-            <Button variant="primary" icon={ArrowRightLeft} onClick={() => openCheckout(null)}>
-              Checkout Tool
-            </Button>
+            {canManage && (
+              <Button variant="primary" icon={ArrowRightLeft} onClick={() => openCheckout(null)}>
+                Checkout Tool
+              </Button>
+            )}
           </>
         }
       />
@@ -416,6 +439,14 @@ export default function ToolRentals() {
         >
           Overdue ({overdueRentals.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          className={`tab-btn ${activeTab === 'returned' ? 'active' : ''}`}
+          onClick={() => setActiveTab('returned')}
+        >
+          Returned ({returnedRentals.length})
+        </button>
       </div>
 
       <section className="card">
@@ -449,8 +480,17 @@ export default function ToolRentals() {
             emptyDescription="Tools past their expected return date will be flagged here."
           />
         )}
+        {activeTab === 'returned' && (
+          <DataTable
+            columns={returnedColumns}
+            rows={returnedRentals}
+            loading={loading}
+            emptyIcon={RotateCcw}
+            emptyTitle="No returned tools"
+            emptyDescription="Completed tool rentals will appear here."
+          />
+        )}
       </section>
-
       {/* Checkout Modal */}
       <Modal
         isOpen={checkoutOpen}

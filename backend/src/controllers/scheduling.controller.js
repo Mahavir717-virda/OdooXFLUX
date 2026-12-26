@@ -2,25 +2,33 @@ import * as scheduling from '../services/scheduling.service.js';
 import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
-function window(body) {
+function window(body, { rejectPast = false } = {}) {
   if (
     !body.start_time ||
     !body.end_time ||
     Number.isNaN(Date.parse(body.start_time)) ||
-    Number.isNaN(Date.parse(body.end_time)) ||
-    new Date(body.end_time) <= new Date(body.start_time)
-  )
-    return 'Valid start_time and end_time are required; end_time must be after start_time.';
+    Number.isNaN(Date.parse(body.end_time))
+  ) {
+    return 'Valid start_time and end_time are required.';
+  }
+  const start = new Date(body.start_time);
+  const end = new Date(body.end_time);
+  if (rejectPast && start.getTime() < Date.now() - 60_000) {
+    return 'Start time cannot be in the past.';
+  }
+  if (end <= start) {
+    return 'End time must be after start time.';
+  }
   return null;
 }
 
 export async function assign(req, res, next) {
   try {
-    const e = window(req.body);
+    const e = window(req.body, { rejectPast: true });
     if (e) return sendError(res, e, 400);
-    const { booking_id, equipment_id, operator_id } = req.body;
-    if (!booking_id || !equipment_id || !operator_id)
-      return sendError(res, 'booking_id, equipment_id and operator_id are required.', 400);
+    const { booking_id, equipment_id } = req.body;
+    if (!booking_id || !equipment_id)
+      return sendError(res, 'booking_id and equipment_id are required.', 400);
     const assignment = await scheduling.createAssignment(req.body);
     getFarmerPhoneByBookingId(assignment.booking_id)
       .then((phone) =>
@@ -70,6 +78,56 @@ export async function operators(req, res, next) {
       res,
       'Available operators fetched successfully',
       await scheduling.availableOperators(req.query)
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
+function validateDateQuery(date) {
+  if (!date) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(date))) {
+    return 'date must be in YYYY-MM-DD format.';
+  }
+  return null;
+}
+
+export async function summary(req, res, next) {
+  try {
+    const err = validateDateQuery(req.query.date);
+    if (err) return sendError(res, err, 400);
+    return sendSuccess(
+      res,
+      'Scheduling availability summary fetched successfully',
+      await scheduling.getSchedulingSummary({ date: req.query.date || null })
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function operatorsSummary(req, res, next) {
+  try {
+    const err = validateDateQuery(req.query.date);
+    if (err) return sendError(res, err, 400);
+    return sendSuccess(
+      res,
+      'Operator pool summary fetched successfully',
+      await scheduling.getOperatorPoolSummary({ date: req.query.date || null })
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function fleetSummary(req, res, next) {
+  try {
+    const err = validateDateQuery(req.query.date);
+    if (err) return sendError(res, err, 400);
+    return sendSuccess(
+      res,
+      'Fleet availability summary fetched successfully',
+      await scheduling.getFleetSummary({ date: req.query.date || null })
     );
   } catch (e) {
     next(e);

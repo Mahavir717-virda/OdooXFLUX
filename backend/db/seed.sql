@@ -141,6 +141,19 @@ WHERE NOT EXISTS (
       AND m.maintenance_date = x.maintenance_date
 );
 
+-- 8b. Demo Spare Parts
+INSERT INTO spare_parts (name, part_code, category, quantity, unit, price, min_stock)
+SELECT x.name, x.part_code, x.category, x.quantity, x.unit, x.price, x.min_stock
+FROM (VALUES
+    ('Engine Oil Filter', 'SP-OIL-01', 'Filter', 12, 'pcs', 350.00, 3),
+    ('Air Filter Element', 'SP-AIR-01', 'Filter', 8, 'pcs', 480.00, 2),
+    ('Harvester V-Belt', 'SP-BLT-01', 'Belt', 5, 'pcs', 950.00, 2),
+    ('Engine Oil 15W-40', 'SP-OIL-15', 'Oil', 25, 'L', 290.00, 5)
+) AS x(name, part_code, category, quantity, unit, price, min_stock)
+WHERE NOT EXISTS (
+    SELECT 1 FROM spare_parts sp WHERE sp.name = x.name
+);
+
 COMMIT;
 
 -- 9. Verify demo data

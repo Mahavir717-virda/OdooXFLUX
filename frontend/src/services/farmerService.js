@@ -60,12 +60,15 @@ export const farmersApi = {
         return unwrapData(
           await api.put(`${endpoints.farmers}/${createdRow.id}`, {
             village_id: payload.village_id ? Number(payload.village_id) : null,
+            village_name: payload.village_name || undefined,
             address: payload.address || null,
             land_area:
               payload.land_area !== undefined && payload.land_area !== ''
                 ? Number(payload.land_area)
                 : null,
             status: payload.status ? String(payload.status).toLowerCase() : 'active',
+            whatsapp_opt_in: payload.whatsapp_opt_in === true,
+            preferred_language: payload.preferred_language === 'en' ? 'en' : 'hi',
           })
         );
       }
@@ -75,12 +78,15 @@ export const farmersApi = {
       await api.post(endpoints.farmers, {
         user_id: Number(userId),
         village_id: payload.village_id ? Number(payload.village_id) : null,
+        village_name: payload.village_name || undefined,
         address: payload.address || null,
         land_area:
           payload.land_area !== undefined && payload.land_area !== ''
             ? Number(payload.land_area)
             : null,
         status: payload.status ? String(payload.status).toLowerCase() : 'active',
+        whatsapp_opt_in: payload.whatsapp_opt_in === true,
+        preferred_language: payload.preferred_language === 'en' ? 'en' : 'hi',
       })
     );
   },
@@ -97,13 +103,31 @@ export const farmersApi = {
     }
     return unwrapData(
       await api.put(`${endpoints.farmers}/${id}`, {
+        name: payload.name !== undefined ? String(payload.name).trim() : undefined,
+        phone: payload.phone !== undefined ? String(payload.phone).trim() : undefined,
+        email: payload.email !== undefined ? String(payload.email).trim() : undefined,
         village_id: payload.village_id ? Number(payload.village_id) : null,
+        village_name: payload.village_name || undefined,
         address: payload.address || null,
         land_area:
           payload.land_area !== undefined && payload.land_area !== ''
             ? Number(payload.land_area)
             : null,
         status: payload.status ? String(payload.status).toLowerCase() : undefined,
+        whatsapp_opt_in:
+          typeof payload.whatsapp_opt_in === 'boolean'
+            ? payload.whatsapp_opt_in
+            : undefined,
+        preferred_language: payload.preferred_language || undefined,
+      })
+    );
+  },
+
+  updateWhatsappConsent: async (id, { whatsapp_opt_in, preferred_language }) => {
+    return unwrapData(
+      await api.patch(`${endpoints.farmers}/${id}/whatsapp-consent`, {
+        whatsapp_opt_in: Boolean(whatsapp_opt_in),
+        preferred_language: preferred_language === 'en' ? 'en' : 'hi',
       })
     );
   },

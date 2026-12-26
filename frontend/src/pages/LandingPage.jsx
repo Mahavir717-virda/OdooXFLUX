@@ -1,13 +1,10 @@
-import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
   BarChart3,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
   Languages,
   Receipt,
-  Sprout,
   UserCog,
   Users,
   Wrench,
@@ -15,6 +12,7 @@ import {
 import PublicNavbar from '../components/PublicNavbar';
 import Footer from '../components/Footer';
 import loginSunrise from '../assets/login-sunrise.jpg';
+import DhartiHero from '../components/DhartiHero';
 
 const FEATURES = [
   {
@@ -128,6 +126,7 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+      <DhartiHero />
 
       {/* Features Section */}
       <section id="features" className="section">

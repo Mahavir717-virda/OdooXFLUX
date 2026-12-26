@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Pencil, Plus, RefreshCw, Users } from 'lucide-react';
+import { Eye, Mic, RefreshCw, Users } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
@@ -8,7 +8,7 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import FarmerGroupsPanel from '../components/FarmerGroupsPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
-import { farmersApi, villagesApi } from '../services/api';
+import { API_BASE_URL, farmersApi, villagesApi } from '../services/api';
 
 const EMPTY_FORM = {
   name: '',
@@ -16,9 +16,12 @@ const EMPTY_FORM = {
   email: '',
   password: '',
   village_id: '',
+  village_name: '',
   land_area: '',
   address: '',
   status: 'Active',
+  whatsapp_opt_in: false,
+  preferred_language: 'hi',
 };
 
 function getFarmerId(row) {
@@ -41,7 +44,7 @@ export default function Farmers() {
   const [villageFilter, setVillageFilter] = useState('');
 
   const [formOpen, setFormOpen] = useState(false);
-  const [editingFarmer, setEditingFarmer] = useState(null);
+  const [editingFarmer] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -117,30 +120,6 @@ export default function Farmers() {
     });
   }, [farmers, search, villageFilter, villageMap]);
 
-  const openAddModal = () => {
-    setEditingFarmer(null);
-    setForm(EMPTY_FORM);
-    setFieldErrors({});
-    setFormError('');
-    setFormOpen(true);
-  };
-
-  const openEditModal = (farmer) => {
-    setEditingFarmer(farmer);
-    setForm({
-      name: farmer.name || '',
-      phone: farmer.phone || '',
-      email: farmer.email || '',
-      village_id: String(farmer.village_id ?? farmer.village?.id ?? ''),
-      land_area: farmer.land_area ?? farmer.landArea ?? '',
-      address: farmer.address || '',
-      status: farmer.status || 'Active',
-    });
-    setFieldErrors({});
-    setFormError('');
-    setFormOpen(true);
-  };
-
   const openViewModal = async (farmer) => {
     setViewingFarmer(farmer);
     const id = getFarmerId(farmer);
@@ -154,6 +133,13 @@ export default function Farmers() {
     } finally {
       setViewLoading(false);
     }
+  };
+
+  const openWebVoiceAssistant = (farmer) => {
+    const apiUrl = new URL(API_BASE_URL, window.location.origin);
+    apiUrl.pathname = `${apiUrl.pathname.replace(/\/+$/, '')}/voice/test`;
+    if (farmer.phone) apiUrl.searchParams.set('phone', farmer.phone);
+    window.open(apiUrl.toString(), '_blank', 'noopener,noreferrer');
   };
 
   const validateForm = () => {
@@ -197,10 +183,13 @@ export default function Farmers() {
       phone: form.phone.trim(),
       email: form.email.trim() || undefined,
       password: !editingFarmer ? form.password : undefined,
-      village_id: form.village_id || undefined,
+      village_id: undefined,
+      village_name: form.village_name.trim() || undefined,
       land_area: form.land_area === '' ? undefined : Number(form.land_area),
       address: form.address.trim() || undefined,
       status: form.status,
+      whatsapp_opt_in: Boolean(form.whatsapp_opt_in),
+      preferred_language: form.preferred_language === 'en' ? 'en' : 'hi',
     };
 
     try {
@@ -265,11 +254,11 @@ export default function Farmers() {
           <button
             type="button"
             className="icon-btn"
-            title="Edit farmer"
-            aria-label={`Edit ${row.name}`}
-            onClick={() => openEditModal(row)}
+            title="Start browser voice assistant"
+            aria-label={`Start web voice assistant for ${row.name}`}
+            onClick={() => openWebVoiceAssistant(row)}
           >
-            <Pencil size={15} />
+            <Mic size={15} />
           </button>
         </div>
       ),
@@ -287,16 +276,11 @@ export default function Farmers() {
     <div className="page">
       <PageHeader
         title="Farmers"
-        description="Manage farmer profiles, contact details, land area, and village mapping."
+        description="View registered farmers, contact details, land area, and village."
         actions={
-          <>
-            <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
-              Refresh
-            </Button>
-            <Button variant="primary" icon={Plus} onClick={openAddModal}>
-              Add Farmer
-            </Button>
-          </>
+          <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
+            Refresh
+          </Button>
         }
       />
 
@@ -429,16 +413,23 @@ export default function Farmers() {
                 disabled={submitting}
               />
             )}
-            <InputField
-              label="Village"
-              name="village_id"
-              as="select"
-              placeholder="Select village"
-              options={villageOptions}
-              value={form.village_id}
-              onChange={handleFieldChange}
-              disabled={submitting}
-            />
+            <div className="form-field">
+              <InputField
+                label="Village"
+                name="village_name"
+                type="text"
+                list="village-suggestions"
+                value={form.village_name}
+                onChange={handleFieldChange}
+                placeholder="Type village name (auto-saved)"
+                disabled={submitting}
+              />
+              <datalist id="village-suggestions">
+                {villages.map((v) => (
+                  <option key={getVillageId(v)} value={v.name} />
+                ))}
+              </datalist>
+            </div>
             <InputField
               label="Land Area (Acres)"
               name="land_area"
@@ -461,6 +452,32 @@ export default function Farmers() {
               disabled={submitting}
             />
             <InputField
+              label="WhatsApp Language"
+              name="preferred_language"
+              as="select"
+              options={[
+                { value: 'hi', label: 'Hindi (हिन्दी)' },
+                { value: 'en', label: 'English' },
+              ]}
+              value={form.preferred_language}
+              onChange={handleFieldChange}
+              disabled={submitting}
+            />
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  name="whatsapp_opt_in"
+                  checked={Boolean(form.whatsapp_opt_in)}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, whatsapp_opt_in: e.target.checked }))
+                  }
+                  disabled={submitting}
+                />
+                <span>Farmer has opted in to receive WhatsApp notifications</span>
+              </label>
+            </div>
+            <InputField
               label="Address / Landmark"
               name="address"
               as="textarea"
@@ -480,24 +497,9 @@ export default function Farmers() {
         subtitle={viewLoading ? 'Refreshing details...' : 'Profile and village information'}
         onClose={() => setViewingFarmer(null)}
         footer={
-          <>
-            <Button variant="outline" onClick={() => setViewingFarmer(null)}>
-              Close
-            </Button>
-            {viewingFarmer && (
-              <Button
-                variant="primary"
-                icon={Pencil}
-                onClick={() => {
-                  const target = viewingFarmer;
-                  setViewingFarmer(null);
-                  openEditModal(target);
-                }}
-              >
-                Edit Farmer
-              </Button>
-            )}
-          </>
+          <Button variant="outline" onClick={() => setViewingFarmer(null)}>
+            Close
+          </Button>
         }
       >
         {viewingFarmer && (

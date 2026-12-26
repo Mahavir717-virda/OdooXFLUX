@@ -1,421 +1,532 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import Modal from './Modal';
 import Button from './Button';
-import InputField from './InputField';
 import { ErrorBanner } from './StateMessage';
-import { fieldsApi } from '../services/api';
-import {
-  CROP_OPTIONS,
-  EQUIPMENT_TYPES,
-  REQUEST_SOURCES,
-} from '../config/bookingOptions';
+import { useAuth } from '../context/AuthContext';
+import { ROLES } from '../config/roles';
+
+import tractorImg from '../../../Images/Tractor + harvester.webp';
+import seedDrillImg from '../../../Images/Seed Drill.jpg';
+import harvesterImg from '../../../Images/Combined Harvester.webp';
+import sprayerImg from '../../../Images/Battery Sprayers.jpg';
+import pumpImg from '../../../Images/Water Pumps.webp';
+
+const BIGHA_TO_ACRES = 0.625;
+
+const RENTAL_OPTIONS = [
+  {
+    equipment_type: 'tractor',
+    label: 'Tractor + Rotavator',
+    rate: 1000,
+    unit_label: 'Per hour',
+    billing_unit: 'hour',
+    image: tractorImg,
+  },
+  {
+    equipment_type: 'seed_drill',
+    label: 'Seed Drill',
+    rate: 900,
+    unit_label: 'Per acre',
+    billing_unit: 'acre',
+    image: seedDrillImg,
+  },
+  {
+    equipment_type: 'combine_harvester',
+    label: 'Combine Harvester',
+    rate: 2000,
+    unit_label: 'Per acre',
+    billing_unit: 'acre',
+    image: harvesterImg,
+  },
+  {
+    equipment_type: 'sprayer',
+    label: 'Battery Sprayers',
+    rate: 300,
+    unit_label: 'Per day',
+    billing_unit: 'day',
+    // Asset filenames in Images/ are swapped (Water Pumps.webp shows the backpack sprayer)
+    image: pumpImg,
+  },
+  {
+    equipment_type: 'water_pump',
+    label: 'Water Pumps',
+    rate: 300,
+    unit_label: 'Per day',
+    billing_unit: 'day',
+    image: sprayerImg,
+  },
+];
+
+const CROP_CARDS = [
+  { value: 'wheat', label: 'Wheat', emoji: '🌾', subtitle: 'Rabi season crop' },
+  { value: 'soybean', label: 'Soyabean', emoji: '🌱', subtitle: 'Kharif season crop' },
+];
+
+const STEPS = ['Select Rentals', 'Select Area', 'Select Crop', 'Request Date'];
+
+function getTodayIST() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
 
 function getId(item) {
   return item?.id ?? item?._id ?? '';
 }
 
-function buildInitialForm(editingBooking) {
-  if (editingBooking) {
-    return {
-      farmer_id: String(editingBooking.farmer_id ?? editingBooking.farmer?.id ?? ''),
-      village_id: String(editingBooking.village_id ?? editingBooking.village?.id ?? ''),
-      field_id: String(editingBooking.field_id ?? editingBooking.field?.id ?? ''),
-      area_acres: editingBooking.area_acres ?? editingBooking.area ?? '',
-      equipment_type: String(
-        editingBooking.equipment_type || editingBooking.equipmentType || 'tractor'
-      ).toLowerCase(),
-      crop: String(editingBooking.crop || 'soybean').toLowerCase(),
-      requested_date: editingBooking.requested_date
-        ? String(editingBooking.requested_date).slice(0, 10)
-        : '',
-      request_source: String(
-        editingBooking.request_source || editingBooking.source || 'phone'
-      ).toLowerCase(),
-      notes: editingBooking.notes || '',
-      voice_note_url:
-        editingBooking.voice_note_url || editingBooking.voiceNoteUrl || '',
-    };
-  }
-  return {
-    farmer_id: '',
-    village_id: '',
-    field_id: '',
-    area_acres: '',
-    equipment_type: 'tractor',
-    crop: 'soybean',
-    requested_date: '',
-    request_source: 'phone',
-    notes: '',
-    voice_note_url: '',
-  };
-}
-
-function BookingFormContent({
+function WizardContent({
   editingBooking,
   farmers,
   villages,
+  isFarmer,
   submitting,
   apiError,
   onClearError,
   onSubmit,
+  onClose,
 }) {
-  const [form, setForm] = useState(() => buildInitialForm(editingBooking));
-  const [fieldErrors, setFieldErrors] = useState({});
-  const [savedFields, setSavedFields] = useState([]);
-  const [fieldsLoading, setFieldsLoading] = useState(false);
-  const [areaHelper, setAreaHelper] = useState('');
-  const [bighaValue, setBighaValue] = useState('');
-  const [bighaFactor, setBighaFactor] = useState('0.625');
-  const [newFieldName, setNewFieldName] = useState('');
-  const [savingField, setSavingField] = useState(false);
+  const currentFarmer = isFarmer && farmers.length > 0 ? farmers[0] : null;
+  const todayIST = useMemo(() => getTodayIST(), []);
 
-  const handleConvertBigha = () => {
-    const b = Number(bighaValue);
-    const f = Number(bighaFactor || 0.625);
-    if (b > 0 && f > 0) {
-      const acres = (b * f).toFixed(2);
-      setForm((prev) => ({ ...prev, area_acres: acres }));
-      setAreaHelper(`Converted ${b} bigha × ${f} = ${acres} acres.`);
-      if (fieldErrors.area_acres) setFieldErrors((prev) => ({ ...prev, area_acres: '' }));
-    }
-  };
+  const [step, setStep] = useState(0);
+  const [stepError, setStepError] = useState('');
 
-  const handleSaveField = async () => {
-    if (!form.farmer_id || !newFieldName.trim() || !(Number(form.area_acres) > 0)) return;
-    setSavingField(true);
-    try {
-      const saved = await fieldsApi.create({
-        farmer_id: form.farmer_id,
-        village_id: form.village_id || undefined,
-        name: newFieldName.trim(),
-        area_acres: Number(form.area_acres),
-        area_bigha: bighaValue ? Number(bighaValue) : undefined,
-        bigha_to_acres_factor: Number(bighaFactor || 0.625),
-      });
-      setSavedFields((prev) => [saved, ...prev]);
-      setForm((prev) => ({ ...prev, field_id: String(saved.id) }));
-      setNewFieldName('');
-      setAreaHelper('Field saved in acres for future bookings.');
-    } catch {
-      setAreaHelper('Could not save field.');
-    } finally {
-      setSavingField(false);
-    }
-  };
-
-  // Fetch saved fields when a farmer is selected so returning farmers do not re-enter area
-  useEffect(() => {
-    if (!form.farmer_id) return;
-
-    let active = true;
-    fieldsApi
-      .listByFarmer(form.farmer_id)
-      .then((list) => {
-        if (active) setSavedFields(list);
-      })
-      .catch(() => {
-        if (active) setSavedFields([]);
-      })
-      .finally(() => {
-        if (active) setFieldsLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [form.farmer_id]);
-
-  const handleFarmerChange = (e) => {
-    const selectedId = e.target.value;
-    const farmer = farmers.find((f) => String(getId(f)) === selectedId);
-    const savedVillageId = farmer
-      ? String(farmer.village_id ?? farmer.village?.id ?? '')
-      : '';
-    const savedLandArea = farmer?.land_area ?? farmer?.landArea;
-
-    setSavedFields([]);
-    setFieldsLoading(Boolean(selectedId));
-
-    setForm((prev) => ({
-      ...prev,
-      farmer_id: selectedId,
-      village_id: savedVillageId || prev.village_id,
-      field_id: '',
-      area_acres:
-        !editingBooking && savedLandArea !== undefined && savedLandArea !== null && savedLandArea !== ''
-          ? String(savedLandArea)
-          : prev.area_acres,
-    }));
-
-    setAreaHelper(
-      !editingBooking && savedLandArea !== undefined && savedLandArea !== null && savedLandArea !== ''
-        ? 'Pre-filled from farmer’s saved profile. Select a specific field or update if needed.'
+  const [farmerId, setFarmerId] = useState(() =>
+    editingBooking
+      ? String(editingBooking.farmer_id ?? editingBooking.farmer?.id ?? '')
+      : currentFarmer
+        ? String(getId(currentFarmer))
         : ''
-    );
-    if (fieldErrors.farmer_id) setFieldErrors((prev) => ({ ...prev, farmer_id: '' }));
-    if (apiError) onClearError?.();
-  };
-
-  const handleSavedFieldChange = (e) => {
-    const fieldId = e.target.value;
-    const matched = savedFields.find((f) => String(getId(f)) === fieldId);
-    const fieldArea = matched?.area_acres ?? matched?.area ?? matched?.acres;
-
-    setForm((prev) => ({
-      ...prev,
-      field_id: fieldId,
-      area_acres:
-        fieldArea !== undefined && fieldArea !== null ? String(fieldArea) : prev.area_acres,
-      village_id:
-        matched?.village_id ? String(matched.village_id) : prev.village_id,
-    }));
-
-    setAreaHelper(
-      matched && fieldArea !== undefined
-        ? 'Area auto-filled from selected saved field.'
+  );
+  const [villageId, setVillageId] = useState(() =>
+    editingBooking
+      ? String(editingBooking.village_id ?? editingBooking.village?.id ?? '')
+      : currentFarmer?.village_id
+        ? String(currentFarmer.village_id)
         : ''
-    );
-    if (fieldErrors.area_acres) setFieldErrors((prev) => ({ ...prev, area_acres: '' }));
-  };
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
-    if (fieldErrors[name]) setFieldErrors((prev) => ({ ...prev, [name]: '' }));
-    if (apiError) onClearError?.();
-  };
-
-  const validate = () => {
-    const errors = {};
-    if (!form.farmer_id) errors.farmer_id = 'Please select a farmer.';
-    if (!form.village_id) errors.village_id = 'Please select a village.';
-    if (!form.equipment_type) errors.equipment_type = 'Please select equipment type.';
-    if (!form.crop) errors.crop = 'Please select a crop.';
-    if (!form.requested_date) errors.requested_date = 'Please choose a requested date.';
-    if (!form.request_source) errors.request_source = 'Please select request source.';
-    if (form.area_acres === '' || Number(form.area_acres) <= 0) {
-      errors.area_acres = 'Enter a valid area greater than 0 acres.';
+  );
+  const [selectedRentals, setSelectedRentals] = useState(() => {
+    if (editingBooking?.rental_items?.length) {
+      return editingBooking.rental_items.map((item) => item.equipment_type);
     }
-    setFieldErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!validate()) return;
-
-    onSubmit({
-      farmer_id: form.farmer_id,
-      village_id: form.village_id,
-      field_id: form.field_id || undefined,
-      area_acres: Number(form.area_acres),
-      equipment_type: form.equipment_type,
-      crop: form.crop,
-      requested_date: form.requested_date,
-      request_source: form.request_source,
-      notes: form.notes.trim() || undefined,
-      voice_note_url: form.voice_note_url.trim() || undefined,
-    });
-  };
-
-  const farmerOptions = farmers.map((f) => ({
-    value: String(getId(f)),
-    label: f.phone ? `${f.name} (${f.phone})` : f.name,
-  }));
-
-  const villageOptions = villages.map((v) => ({
-    value: String(getId(v)),
-    label: v.district ? `${v.name} (${v.district})` : v.name,
-  }));
-
-  const fieldOptions = savedFields.map((fld) => {
-    const acres = fld.area_acres ?? fld.area ?? fld.acres;
-    const label = fld.name || fld.label || `Field ${getId(fld)}`;
-    return {
-      value: String(getId(fld)),
-      label: acres !== undefined ? `${label} — ${acres} acres` : label,
-    };
+    if (editingBooking?.equipment_type) {
+      return [String(editingBooking.equipment_type).toLowerCase()];
+    }
+    return [];
   });
+  const [areaUnit, setAreaUnit] = useState('acres');
+  const [areaValue, setAreaValue] = useState(() =>
+    editingBooking?.area_acres !== undefined && editingBooking?.area_acres !== null
+      ? String(editingBooking.area_acres)
+      : ''
+  );
+  const [crop, setCrop] = useState(() =>
+    editingBooking?.crop ? String(editingBooking.crop).toLowerCase() : ''
+  );
+  const [requestedDate, setRequestedDate] = useState(() =>
+    editingBooking?.requested_date
+      ? String(editingBooking.requested_date).slice(0, 10)
+      : todayIST
+  );
+  const [notes, setNotes] = useState(() => editingBooking?.notes || '');
+
+  const convertedAcres = useMemo(() => {
+    const val = Number(areaValue);
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return areaUnit === 'bighas'
+      ? Number((val * BIGHA_TO_ACRES).toFixed(2))
+      : Number(val.toFixed(2));
+  }, [areaUnit, areaValue]);
+
+  const toggleRental = (type) => {
+    setStepError('');
+    if (onClearError) onClearError();
+    setSelectedRentals((prev) =>
+      prev.includes(type) ? prev.filter((item) => item !== type) : [...prev, type]
+    );
+  };
+
+  const validateStep = (s) => {
+    if (s === 0) {
+      if (!isFarmer && !farmerId) return 'Please select a farmer.';
+      if (selectedRentals.length === 0) return 'Please select at least one rental option.';
+    }
+    if (s === 1) {
+      const val = Number(areaValue);
+      if (!areaValue || !Number.isFinite(val) || val <= 0) {
+        return `Please enter a valid positive area in ${areaUnit}.`;
+      }
+      if (val > 5000) {
+        return 'Entered area seems too large. Please double-check the value.';
+      }
+    }
+    if (s === 2) {
+      if (!crop) return 'Please select a crop (Wheat or Soyabean).';
+    }
+    if (s === 3) {
+      if (!requestedDate) return 'Please select a requested date.';
+      if (requestedDate < todayIST) {
+        return `Past dates are not allowed. Choose ${todayIST} or later.`;
+      }
+    }
+    return '';
+  };
+
+  const handleNext = (e) => {
+    e.preventDefault();
+    const err = validateStep(step);
+    if (err) {
+      setStepError(err);
+      return;
+    }
+    setStepError('');
+    setStep((prev) => Math.min(STEPS.length - 1, prev + 1));
+  };
+
+  const handleBack = () => {
+    setStepError('');
+    setStep((prev) => Math.max(0, prev - 1));
+  };
+
+  const handleConfirm = (e) => {
+    e.preventDefault();
+    for (let i = 0; i < STEPS.length; i += 1) {
+      const err = validateStep(i);
+      if (err) {
+        setStep(i);
+        setStepError(err);
+        return;
+      }
+    }
+    const payload = {
+      village_id: villageId ? Number(villageId) : undefined,
+      equipment_type: selectedRentals[0],
+      equipment_types: selectedRentals,
+      area_unit: areaUnit,
+      area_value: Number(areaValue),
+      area_acres: convertedAcres,
+      crop,
+      requested_date: requestedDate,
+      notes: notes.trim() || undefined,
+    };
+    if (!isFarmer && farmerId) {
+      payload.farmer_id = Number(farmerId);
+    }
+    onSubmit(payload);
+  };
+
+  const selectedRentalObjects = RENTAL_OPTIONS.filter((opt) =>
+    selectedRentals.includes(opt.equipment_type)
+  );
 
   return (
-    <form id="booking-form" onSubmit={handleSubmit} noValidate>
-      {apiError && (
-        <div style={{ marginBottom: 14 }}>
-          <ErrorBanner message={apiError} onClose={onClearError} />
-        </div>
-      )}
-      <div className="form-grid">
-        <InputField
-          label="Farmer"
-          name="farmer_id"
-          as="select"
-          placeholder="Select farmer"
-          options={farmerOptions}
-          value={form.farmer_id}
-          onChange={handleFarmerChange}
-          error={fieldErrors.farmer_id}
-          required
-          disabled={submitting}
-        />
-        <InputField
-          label="Village"
-          name="village_id"
-          as="select"
-          placeholder="Select village"
-          options={villageOptions}
-          value={form.village_id}
-          onChange={handleChange}
-          error={fieldErrors.village_id}
-          required
-          disabled={submitting}
-        />
+    <form onSubmit={handleConfirm} className="bw-form">
+      {/* Horizontal 4-step progress indicator */}
+      <div className="bw-stepper">
+        {STEPS.map((label, idx) => {
+          const isActive = idx === step;
+          const isDone = idx < step;
+          return (
+            <div
+              key={label}
+              className={`bw-step${isActive ? ' bw-step--active' : ''}${isDone ? ' bw-step--done' : ''}`}
+            >
+              <div className="bw-step-circle">
+                {isDone ? <Check size={14} /> : idx + 1}
+              </div>
+              <span className="bw-step-label">{label}</span>
+            </div>
+          );
+        })}
+      </div>
 
-        {savedFields.length > 0 && (
-          <InputField
-            label="Saved Field"
-            name="field_id"
-            as="select"
-            placeholder={fieldsLoading ? 'Loading fields...' : 'Choose a saved field (optional)'}
-            options={fieldOptions}
-            value={form.field_id}
-            onChange={handleSavedFieldChange}
-            helperText="Selecting a saved field auto-fills the area below."
-            disabled={submitting || fieldsLoading}
-          />
-        )}
+      {(stepError || apiError) && <ErrorBanner message={stepError || apiError} />}
 
-        <InputField
-          label="Area (Acres)"
-          name="area_acres"
-          type="number"
-          min="0.1"
-          step="0.1"
-          value={form.area_acres}
-          onChange={handleChange}
-          error={fieldErrors.area_acres}
-          helperText={areaHelper || (fieldsLoading ? 'Checking saved fields...' : undefined)}
-          placeholder="e.g. 5.5"
-          required
-          disabled={submitting}
-        />
+      {/* STEP 1: SELECT RENTALS */}
+      {step === 0 && (
+        <>
+          {isFarmer ? (
+            <div className="bw-field">
+              <label className="bw-label">Village</label>
+              <select
+                className="bw-select"
+                value={villageId}
+                onChange={(e) => setVillageId(e.target.value)}
+              >
+                <option value="">Select village</option>
+                {villages.map((v) => (
+                  <option key={getId(v)} value={String(getId(v))}>
+                    {v.name} {v.district ? `(${v.district})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="bw-row-2">
+              <div className="bw-field">
+                <label className="bw-label">
+                  Farmer <span className="bw-req">*</span>
+                </label>
+                <select
+                  className="bw-select"
+                  value={farmerId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setFarmerId(nextId);
+                    const found = farmers.find((f) => String(getId(f)) === nextId);
+                    if (found?.village_id) setVillageId(String(found.village_id));
+                    setStepError('');
+                  }}
+                >
+                  <option value="">Select farmer</option>
+                  {farmers.map((f) => (
+                    <option key={getId(f)} value={String(getId(f))}>
+                      {f.name || `Farmer #${getId(f)}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="bw-field">
+                <label className="bw-label">Village</label>
+                <select
+                  className="bw-select"
+                  value={villageId}
+                  onChange={(e) => setVillageId(e.target.value)}
+                >
+                  <option value="">Select village</option>
+                  {villages.map((v) => (
+                    <option key={getId(v)} value={String(getId(v))}>
+                      {v.name} {v.district ? `(${v.district})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
 
-        <div className="form-field" style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <div style={{ flex: '1 1 110px' }}>
-            <InputField
-              label="Bigha"
-              name="bigha_input"
-              type="number"
-              min="0"
-              step="0.1"
-              value={bighaValue}
-              onChange={(e) => setBighaValue(e.target.value)}
-              placeholder="e.g. 12"
-              disabled={submitting}
-            />
+          <div className="bw-section-head">
+            <h4 className="bw-section-title">Select rentals (multiple allowed)</h4>
+            <span className="bw-count-badge">{selectedRentals.length} selected</span>
           </div>
-          <div style={{ flex: '0 1 120px' }}>
-            <InputField
-              label="Bigha → Acre factor"
-              name="bigha_factor"
+
+          <div className="bw-rental-grid">
+            {RENTAL_OPTIONS.map((item) => {
+              const selected = selectedRentals.includes(item.equipment_type);
+              return (
+                <button
+                  type="button"
+                  key={item.equipment_type}
+                  onClick={() => toggleRental(item.equipment_type)}
+                  className={`bw-rental-card${selected ? ' bw-rental-card--selected' : ''}`}
+                >
+                  <div className="bw-rental-img-wrap">
+                    <img src={item.image} alt={item.label} className="bw-rental-img" />
+                    <span className="bw-check">
+                      <Check size={14} />
+                    </span>
+                  </div>
+                  <div className="bw-rental-body">
+                    <p className="bw-rental-name">{item.label}</p>
+                    <p className="bw-rental-price">
+                      ₹{item.rate.toLocaleString('en-IN')}{' '}
+                      <span className="bw-rental-unit">/ {item.billing_unit}</span>
+                    </p>
+                    <span className="bw-rental-status">
+                      {selected ? 'Selected' : 'Tap to select'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedRentalObjects.length > 0 && (
+            <div className="bw-summary-box">
+              <p className="bw-summary-title">Selected Rentals</p>
+              <div className="bw-chips">
+                {selectedRentalObjects.map((item) => (
+                  <span key={item.equipment_type} className="bw-chip">
+                    {item.label} — ₹{item.rate.toLocaleString('en-IN')}/{item.billing_unit}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* STEP 2: SELECT AREA */}
+      {step === 1 && (
+        <>
+          <h4 className="bw-section-title">Choose one area unit</h4>
+          <div className="bw-choice-grid">
+            {[
+              { id: 'acres', title: 'Acres', desc: 'Stored directly in acres' },
+              { id: 'bighas', title: 'Bighas', desc: '1 Bigha = 0.625 Acres' },
+            ].map((u) => {
+              const active = areaUnit === u.id;
+              return (
+                <button
+                  type="button"
+                  key={u.id}
+                  onClick={() => {
+                    setAreaUnit(u.id);
+                    setStepError('');
+                  }}
+                  className={`bw-choice-card${active ? ' bw-choice-card--selected' : ''}`}
+                >
+                  <div className="bw-choice-head">
+                    <span>{u.title}</span>
+                    {active && <Check size={18} color="var(--color-primary)" />}
+                  </div>
+                  <p className="bw-hint">{u.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bw-field">
+            <label className="bw-label">
+              Enter Field Area ({areaUnit === 'bighas' ? 'Bighas' : 'Acres'}){' '}
+              <span className="bw-req">*</span>
+            </label>
+            <input
+              className="bw-input"
               type="number"
               min="0.01"
-              step="0.005"
-              value={bighaFactor}
-              onChange={(e) => setBighaFactor(e.target.value)}
-              disabled={submitting}
+              step="any"
+              value={areaValue}
+              onChange={(e) => {
+                setAreaValue(e.target.value);
+                setStepError('');
+              }}
+              placeholder={areaUnit === 'bighas' ? 'e.g. 8' : 'e.g. 5'}
             />
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={handleConvertBigha} disabled={submitting || !bighaValue}>
-            Convert to Acres
-          </Button>
-          {form.farmer_id && (
-            <>
-              <div style={{ flex: '1 1 140px' }}>
-                <InputField
-                  label="Save field name"
-                  name="save_field_name"
-                  value={newFieldName}
-                  onChange={(e) => setNewFieldName(e.target.value)}
-                  placeholder="e.g. North Plot"
-                  disabled={submitting || savingField}
-                />
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={handleSaveField}
-                disabled={submitting || savingField || !newFieldName.trim() || !(Number(form.area_acres) > 0)}
-              >
-                {savingField ? 'Saving...' : 'Save Field'}
-              </Button>
-            </>
-          )}
-        </div>
 
-        <InputField
-          label="Equipment Type"
-          name="equipment_type"
-          as="select"
-          options={EQUIPMENT_TYPES}
-          value={form.equipment_type}
-          onChange={handleChange}
-          error={fieldErrors.equipment_type}
-          required
-          disabled={submitting}
-        />
-        <InputField
-          label="Crop"
-          name="crop"
-          as="select"
-          options={CROP_OPTIONS}
-          value={form.crop}
-          onChange={handleChange}
-          error={fieldErrors.crop}
-          required
-          disabled={submitting}
-        />
-        <InputField
-          label="Requested Date"
-          name="requested_date"
-          type="date"
-          value={form.requested_date}
-          onChange={handleChange}
-          error={fieldErrors.requested_date}
-          required
-          disabled={submitting}
-        />
-        <InputField
-          label="Request Source"
-          name="request_source"
-          as="select"
-          options={REQUEST_SOURCES}
-          value={form.request_source}
-          onChange={handleChange}
-          error={fieldErrors.request_source}
-          required
-          disabled={submitting}
-        />
-        <InputField
-          label="Voice Note URL (Optional)"
-          name="voice_note_url"
-          type="url"
-          placeholder="https://... (optional voice-note link)"
-          value={form.voice_note_url}
-          onChange={handleChange}
-          fullWidth
-          disabled={submitting}
-        />
-        <InputField
-          label="Notes (Optional)"
-          name="notes"
-          as="textarea"
-          placeholder="Field directions, timing preference, or special instructions"
-          value={form.notes}
-          onChange={handleChange}
-          fullWidth
-          disabled={submitting}
-        />
+          {convertedAcres > 0 && (
+            <div className="bw-summary-box">
+              <p className="bw-summary-row">
+                {areaUnit === 'bighas' ? (
+                  <>
+                    <strong>{areaValue} Bighas</strong> = <strong>{convertedAcres} Acres</strong>{' '}
+                    (saved in database as acres)
+                  </>
+                ) : (
+                  <>
+                    Field area to be saved: <strong>{convertedAcres} Acres</strong>
+                  </>
+                )}
+              </p>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* STEP 3: SELECT CROP */}
+      {step === 2 && (
+        <>
+          <h4 className="bw-section-title">Select your crop</h4>
+          <div className="bw-choice-grid">
+            {CROP_CARDS.map((c) => {
+              const active = crop === c.value;
+              return (
+                <button
+                  type="button"
+                  key={c.value}
+                  onClick={() => {
+                    setCrop(c.value);
+                    setStepError('');
+                  }}
+                  className={`bw-choice-card bw-crop-card${active ? ' bw-choice-card--selected' : ''}`}
+                >
+                  <span className="bw-crop-emoji">{c.emoji}</span>
+                  <p className="bw-crop-title">{c.label}</p>
+                  <p className="bw-crop-sub">{c.subtitle}</p>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* STEP 4: REQUEST DATE + FINAL SUMMARY */}
+      {step === 3 && (
+        <>
+          <div className="bw-field">
+            <label className="bw-label">
+              Requested Date <span className="bw-req">*</span>
+            </label>
+            <input
+              className="bw-input"
+              type="date"
+              min={todayIST}
+              value={requestedDate}
+              onChange={(e) => {
+                setRequestedDate(e.target.value);
+                setStepError('');
+              }}
+            />
+            <p className="bw-hint">Today ({todayIST}) and future dates are allowed.</p>
+          </div>
+
+          <div className="bw-field">
+            <label className="bw-label">Notes (optional)</label>
+            <textarea
+              className="bw-textarea"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Any preferred time or field instruction..."
+            />
+          </div>
+
+          <div className="bw-summary-box">
+            <p className="bw-summary-title">Booking Summary</p>
+            <p className="bw-summary-row">
+              <strong>Rentals:</strong>{' '}
+              {selectedRentalObjects
+                .map((r) => `${r.label} (₹${r.rate.toLocaleString('en-IN')}/${r.billing_unit})`)
+                .join(', ')}
+            </p>
+            <p className="bw-summary-row">
+              <strong>Area:</strong> {areaValue} {areaUnit}
+              {areaUnit === 'bighas' ? ` → Stored as ${convertedAcres} acres` : ''}
+            </p>
+            <p className="bw-summary-row">
+              <strong>Crop:</strong> {crop === 'wheat' ? '🌾 Wheat' : '🌱 Soyabean'}
+            </p>
+            <p className="bw-summary-row">
+              <strong>Requested Date:</strong> {requestedDate}
+            </p>
+          </div>
+        </>
+      )}
+
+      {/* Navigation Footer */}
+      <div className="bw-footer">
+        {step > 0 ? (
+          <Button type="button" variant="outline" onClick={handleBack} disabled={submitting}>
+            <ChevronLeft size={16} /> Back
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+        )}
+
+        {step < STEPS.length - 1 ? (
+          <Button key="bw-next-btn" type="button" onClick={handleNext}>
+            Next <ChevronRight size={16} />
+          </Button>
+        ) : (
+          <Button key="bw-submit-btn" type="submit" disabled={submitting}>
+            {submitting ? 'Submitting...' : editingBooking ? 'Update Booking' : 'Confirm Booking'}
+          </Button>
+        )}
       </div>
     </form>
   );
@@ -423,43 +534,41 @@ function BookingFormContent({
 
 export default function BookingFormModal({
   isOpen,
+  open,
   editingBooking,
   farmers = [],
   villages = [],
   submitting = false,
   apiError = '',
+  error = '',
   onClearError,
   onClose,
   onSubmit,
 }) {
+  const { role } = useAuth();
+  const isFarmer = role === ROLES.FARMER;
+  const modalOpen = Boolean(isOpen ?? open);
+
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen={modalOpen}
+      onClose={onClose}
       title={editingBooking ? 'Edit Booking' : 'Create Booking'}
-      subtitle="Returning farmers automatically pre-fill their village and saved field area."
+      subtitle="Select one or more rentals, enter field area, choose your crop, and pick a date."
       size="lg"
-      onClose={() => !submitting && onClose()}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button type="submit" form="booking-form" variant="primary" disabled={submitting}>
-            {submitting ? 'Saving...' : editingBooking ? 'Update Booking' : 'Create Booking'}
-          </Button>
-        </>
-      }
     >
-      {isOpen && (
-        <BookingFormContent
-          key={editingBooking ? getId(editingBooking) : 'new'}
+      {modalOpen && (
+        <WizardContent
+          key={editingBooking?.id || 'new-booking-wizard'}
           editingBooking={editingBooking}
           farmers={farmers}
           villages={villages}
+          isFarmer={isFarmer}
           submitting={submitting}
-          apiError={apiError}
+          apiError={apiError || error}
           onClearError={onClearError}
           onSubmit={onSubmit}
+          onClose={onClose}
         />
       )}
     </Modal>

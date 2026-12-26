@@ -1,6 +1,129 @@
 import pool from '../config/db.js';
+import { notifyFarmerEvent } from './whatsapp.service.js';
 
 const ACTIVE_ASSIGNMENTS = "('assigned', 'en_route', 'in_progress')";
+export const TOTAL_OPERATORS = 10;
+
+const FLEET_TYPES = [
+  ['tractor', 'Tractor + Rotavator', 1],
+  ['seed_drill', 'Seed Drill', 2],
+  ['combine_harvester', 'Combine Harvester', 3],
+  ['straw_reaper', 'Straw Reaper', 4],
+];
+
+export async function getOperatorPoolSummary({ date } = {}) {
+  const filterDate = date || null;
+  const r = await pool.query(
+    `WITH op_state AS (
+       SELECT o.id,
+              CASE
+                WHEN EXISTS (
+                  SELECT 1
+                  FROM booking_assignments ba
+                  WHERE ba.operator_id = o.id
+                    AND ba.status IN ${ACTIVE_ASSIGNMENTS}
+                    AND ($1::date IS NULL OR (
+                      ba.start_time::date <= $1::date
+                      AND ba.end_time::date >= $1::date
+                    ))
+                )
+                OR ($1::date IS NULL AND o.status = 'assigned')
+                THEN 'busy'
+                ELSE 'available'
+              END AS live_state
+       FROM operators o
+       WHERE o.status IN ('available', 'assigned')
+     )
+     SELECT COUNT(*)::int AS total_operators,
+            COUNT(*) FILTER (WHERE live_state = 'busy')::int AS busy_operators,
+            COUNT(*) FILTER (WHERE live_state = 'available')::int AS available_operators
+     FROM op_state`,
+    [filterDate]
+  );
+  const row = r.rows[0] || { total_operators: 0, busy_operators: 0, available_operators: 0 };
+  return {
+    total_operators: row.total_operators,
+    busy_operators: row.busy_operators,
+    available_operators: row.available_operators,
+  };
+}
+
+export async function getFleetSummary({ date } = {}) {
+  const filterDate = date || null;
+  const r = await pool.query(
+    `WITH categories(equipment_type, label, sort_order) AS (
+       VALUES
+         ('tractor', 'Tractor + Rotavator', 1),
+         ('seed_drill', 'Seed Drill', 2),
+         ('combine_harvester', 'Combine Harvester', 3),
+         ('straw_reaper', 'Straw Reaper', 4)
+     ),
+     eq_state AS (
+       SELECT e.id,
+              e.equipment_type,
+              CASE
+                WHEN e.status = 'maintenance'
+                  OR ($1::date IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM maintenance m
+                    WHERE m.equipment_id = e.id
+                      AND m.status IN ('pending', 'in_progress')
+                      AND m.maintenance_date <= $1::date
+                      AND COALESCE(m.scheduled_end_date, m.maintenance_date) >= $1::date
+                  )) THEN 'maintenance'
+                WHEN EXISTS (
+                    SELECT 1 FROM booking_assignments ba
+                    WHERE ba.equipment_id = e.id
+                      AND ba.status IN ${ACTIVE_ASSIGNMENTS}
+                      AND ($1::date IS NULL OR (
+                        ba.start_time::date <= $1::date
+                        AND ba.end_time::date >= $1::date
+                      ))
+                  )
+                  OR ($1::date IS NULL AND e.status IN ('booked', 'in_use'))
+                  THEN 'busy'
+                ELSE 'available'
+              END AS live_state
+       FROM equipment e
+       WHERE e.status <> 'retired'
+         AND e.equipment_type IN ('tractor', 'seed_drill', 'combine_harvester', 'straw_reaper')
+     )
+     SELECT c.equipment_type,
+            c.label,
+            COUNT(e.id)::int AS total,
+            COUNT(e.id) FILTER (WHERE e.live_state = 'available')::int AS available,
+            COUNT(e.id) FILTER (WHERE e.live_state = 'busy')::int AS busy,
+            COUNT(e.id) FILTER (WHERE e.live_state = 'maintenance')::int AS maintenance
+     FROM categories c
+     LEFT JOIN eq_state e ON e.equipment_type = c.equipment_type
+     GROUP BY c.equipment_type, c.label, c.sort_order
+     ORDER BY c.sort_order`,
+    [filterDate]
+  );
+  return r.rows;
+}
+
+export async function getSchedulingSummary({ date } = {}) {
+  const filterDate = date || null;
+  const [fleet, operators] = await Promise.all([
+    getFleetSummary({ date: filterDate }),
+    getOperatorPoolSummary({ date: filterDate }),
+  ]);
+  return {
+    date: filterDate,
+    updated_at: new Date().toISOString(),
+    fleet: fleet.length
+      ? fleet
+      : FLEET_TYPES.map(([equipment_type, label]) => ({
+          equipment_type,
+          label,
+          total: 0,
+          available: 0,
+          busy: 0,
+          maintenance: 0,
+        })),
+    operators,
+  };
+}
 
 function conflictError(message) {
   const error = new Error(message);
@@ -12,13 +135,25 @@ async function travelMinutes(client, fromVillageId, toVillageId) {
   if (!fromVillageId || !toVillageId) return 0;
   if (Number(fromVillageId) === Number(toVillageId)) return 0;
   const result = await client.query(
-    'SELECT travel_minutes FROM village_travel_times WHERE from_village_id = $1 AND to_village_id = $2',
+    `SELECT travel_minutes
+     FROM village_travel_times
+     WHERE (from_village_id = $1 AND to_village_id = $2)
+        OR (from_village_id = $2 AND to_village_id = $1)
+     LIMIT 1`,
     [fromVillageId, toVillageId]
   );
-  if (!result.rows[0])
-    throw conflictError(
-      `Travel time is not configured between village ${fromVillageId} and village ${toVillageId}.`
+  if (!result.rows[0]) {
+    const namesRes = await client.query(
+      'SELECT id, name FROM villages WHERE id IN ($1, $2)',
+      [fromVillageId, toVillageId]
     );
+    const byId = Object.fromEntries(namesRes.rows.map((v) => [Number(v.id), v.name]));
+    const fromName = byId[Number(fromVillageId)] || `Village #${fromVillageId}`;
+    const toName = byId[Number(toVillageId)] || `Village #${toVillageId}`;
+    throw conflictError(
+      `No travel time is saved between ${fromName} and ${toName}. Please leave "Travel From Village" blank or choose a resource not already scheduled in ${fromName}.`
+    );
+  }
   return result.rows[0].travel_minutes;
 }
 
@@ -109,7 +244,9 @@ export async function createAssignment({
       'SELECT * FROM equipment WHERE id = $1 FOR UPDATE',
       [equipment_id]
     );
+
     const equipment = equipmentResult.rows[0];
+
     if (!equipment)
       throw Object.assign(new Error('Equipment not found.'), { statusCode: 404 });
     if (equipment.equipment_type !== booking.equipment_type)
@@ -117,15 +254,82 @@ export async function createAssignment({
     if (['maintenance', 'retired'].includes(equipment.status))
       throw conflictError('Equipment is unavailable.');
 
-    const operatorResult = await client.query(
-      'SELECT * FROM operators WHERE id = $1 FOR UPDATE',
-      [operator_id]
-    );
-    const operator = operatorResult.rows[0];
-    if (!operator)
-      throw Object.assign(new Error('Operator not found.'), { statusCode: 404 });
-    if (operator.status !== 'available')
-      throw conflictError('Operator is unavailable.');
+    // Enforce live active operator availability (exclude on_leave / inactive operators).
+    const [poolTotalResult, poolBusyResult] = await Promise.all([
+      client.query(
+        "SELECT COUNT(*)::int AS total_count FROM operators WHERE status IN ('available', 'assigned')"
+      ),
+      client.query(
+        `SELECT COUNT(DISTINCT operator_id)::int AS busy_count
+         FROM booking_assignments
+         WHERE operator_id IS NOT NULL
+           AND status IN ${ACTIVE_ASSIGNMENTS}`
+      ),
+    ]);
+    const totalOps = poolTotalResult.rows[0]?.total_count ?? 0;
+    const busyCount = poolBusyResult.rows[0]?.busy_count || 0;
+    if (totalOps === 0) {
+      throw conflictError(
+        'Cannot schedule booking: no active operators are available right now.'
+      );
+    }
+    if (busyCount >= totalOps) {
+      throw conflictError(
+        `Cannot schedule booking: all ${totalOps} active operators are currently assigned. Wait until a job is completed or cancelled.`
+      );
+    }
+
+    let resolvedOperatorId = operator_id || null;
+    if (resolvedOperatorId) {
+      const operatorResult = await client.query(
+        'SELECT * FROM operators WHERE id = $1 FOR UPDATE',
+        [resolvedOperatorId]
+      );
+      const operator = operatorResult.rows[0];
+      if (!operator)
+        throw Object.assign(new Error('Operator not found.'), { statusCode: 404 });
+      if (operator.status !== 'available')
+        throw conflictError('Operator is unavailable.');
+
+      // Strict rule: an operator can only have ONE active task at a time.
+      const activeTask = await client.query(
+        `SELECT id, booking_id
+         FROM booking_assignments
+         WHERE operator_id = $1 AND status IN ${ACTIVE_ASSIGNMENTS}
+         LIMIT 1
+         FOR UPDATE`,
+        [resolvedOperatorId]
+      );
+      if (activeTask.rows.length) {
+        throw conflictError(
+          `Operator already has an active task (Booking #${activeTask.rows[0].booking_id}). Complete or cancel it before assigning another job.`
+        );
+      }
+    } else {
+      // Auto-pick the first free operator with NO active task at all.
+      const freeOp = await client.query(
+        `SELECT o.id
+         FROM operators o
+         WHERE o.status = 'available'
+           AND NOT EXISTS (
+             SELECT 1
+             FROM booking_assignments ba
+             WHERE ba.operator_id = o.id
+               AND ba.status IN ${ACTIVE_ASSIGNMENTS}
+           )
+         ORDER BY o.id ASC
+         LIMIT 1
+         FOR UPDATE`
+      );
+      resolvedOperatorId = freeOp.rows[0]?.id || null;
+      if (!resolvedOperatorId) {
+        throw conflictError(
+          'Cannot schedule booking: no operators are currently available. Every active operator already has an assigned job.'
+        );
+      }
+    }
+
+    operator_id = resolvedOperatorId;
 
     const existing = await client.query(
       `SELECT id
@@ -134,6 +338,7 @@ export async function createAssignment({
        FOR UPDATE`,
       [booking_id]
     );
+
     if (existing.rows.length)
       throw conflictError('The booking already has an active assignment.');
 
@@ -149,17 +354,19 @@ export async function createAssignment({
     if (equipmentConflict.rows.length)
       throw conflictError('Equipment is already assigned during this time window.');
 
-    const operatorConflict = await client.query(
-      `SELECT id
-       FROM booking_assignments
-       WHERE operator_id = $3 AND status IN ${ACTIVE_ASSIGNMENTS}
-         AND start_time < $2 AND end_time > $1
-       LIMIT 1
-       FOR UPDATE`,
-      [start_time, end_time, operator_id]
-    );
-    if (operatorConflict.rows.length)
-      throw conflictError('Operator is already assigned during this time window.');
+    if (operator_id) {
+      const operatorConflict = await client.query(
+        `SELECT id
+         FROM booking_assignments
+         WHERE operator_id = $3 AND status IN ${ACTIVE_ASSIGNMENTS}
+           AND start_time < $2 AND end_time > $1
+         LIMIT 1
+         FOR UPDATE`,
+        [start_time, end_time, operator_id]
+      );
+      if (operatorConflict.rows.length)
+        throw conflictError('Operator is already assigned during this time window.');
+    }
 
     const maintenance = await client.query(
       `SELECT id
@@ -183,15 +390,17 @@ export async function createAssignment({
       booking.village_id,
       'Equipment'
     );
-    const operatorTravel = await checkAdjacentTravel(
-      client,
-      'operator_id',
-      operator_id,
-      start_time,
-      end_time,
-      booking.village_id,
-      'Operator'
-    );
+    const operatorTravel = operator_id
+      ? await checkAdjacentTravel(
+          client,
+          'operator_id',
+          operator_id,
+          start_time,
+          end_time,
+          booking.village_id,
+          'Operator'
+        )
+      : 0;
 
     const travel_minutes = travel_from_village_id
       ? await travelMinutes(client, travel_from_village_id, booking.village_id)
@@ -205,8 +414,51 @@ export async function createAssignment({
     await client.query("UPDATE bookings SET status = 'assigned' WHERE id = $1", [
       booking_id,
     ]);
+    await client.query(
+      "UPDATE equipment SET status = 'booked' WHERE id = $1 AND status = 'available'",
+      [equipment_id]
+    );
     await client.query('COMMIT');
-    return result.rows[0];
+
+    const assignment = result.rows[0];
+    // Event B: Notify farmer of machine & operator assignment (non-blocking).
+    try {
+      const meta = (
+        await pool.query(
+          `SELECT u.name AS farmer_name, u.phone,
+                  ou.name AS operator_name
+           FROM bookings b
+           JOIN farmers f ON f.id = b.farmer_id
+           JOIN users u ON u.id = f.user_id
+           LEFT JOIN operators o ON o.id = $2
+           LEFT JOIN users ou ON ou.id = o.user_id
+           WHERE b.id = $1`,
+          [booking_id, operator_id || null]
+        )
+      ).rows[0];
+      const d = booking.requested_date instanceof Date
+        ? `${booking.requested_date.getFullYear()}-${String(booking.requested_date.getMonth() + 1).padStart(2, '0')}-${String(booking.requested_date.getDate()).padStart(2, '0')}`
+        : String(booking.requested_date || '').slice(0, 10);
+      const arrival = start_time ? String(start_time).replace('T', ' ').slice(0, 16) : null;
+      await notifyFarmerEvent({
+        eventType: 'equipment_assignment',
+        farmerId: booking.farmer_id,
+        bookingId: booking.id,
+        idempotencyKey: `equipment_assignment:assignment:${assignment.id}`,
+        data: {
+          farmer_name: meta?.farmer_name,
+          phone: meta?.phone,
+          equipment_name: equipment.name,
+          operator_name: meta?.operator_name,
+          booking_date: d,
+          expected_arrival_time: arrival,
+        },
+      });
+    } catch (notifErr) {
+      console.error('[WhatsApp] Assignment notification skipped:', notifErr?.message);
+    }
+
+    return assignment;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -222,19 +474,26 @@ export async function getAssignments({ date, equipment_id, operator_id, booking_
     values.push(value);
     conditions.push(sql.replace('?', `$${values.length}`));
   };
+
   if (date) add('ba.start_time::date = ?', date);
   if (equipment_id) add('ba.equipment_id = ?', equipment_id);
   if (operator_id) add('ba.operator_id = ?', operator_id);
   if (booking_id) add('ba.booking_id = ?', booking_id);
+  
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const result = await pool.query(
     `SELECT ba.*,
             b.village_id,
+            b.equipment_type,
+            b.area_acres,
+            fu.name AS farmer_name,
             v.name AS village_name,
             e.name AS equipment_name,
             u.name AS operator_name
      FROM booking_assignments ba
      JOIN bookings b ON b.id = ba.booking_id
+     LEFT JOIN farmers f ON f.id = b.farmer_id
+     LEFT JOIN users fu ON fu.id = f.user_id
      JOIN equipment e ON e.id = ba.equipment_id
      LEFT JOIN operators o ON o.id = ba.operator_id
      LEFT JOIN users u ON u.id = o.user_id
@@ -274,7 +533,7 @@ export async function availableEquipment({ start_time, end_time, equipment_type 
   return result.rows;
 }
 
-export async function availableOperators({ start_time, end_time }) {
+export async function availableOperators() {
   const result = await pool.query(
     `SELECT o.id, o.user_id, o.phone, o.status, u.name, u.email
      FROM operators o
@@ -285,11 +544,8 @@ export async function availableOperators({ start_time, end_time }) {
          FROM booking_assignments ba
          WHERE ba.operator_id = o.id
            AND ba.status IN ${ACTIVE_ASSIGNMENTS}
-           AND ba.start_time < $2
-           AND ba.end_time > $1
        )
-     ORDER BY o.id`,
-    [start_time, end_time]
+     ORDER BY o.id`
   );
   return result.rows;
 }

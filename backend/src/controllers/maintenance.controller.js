@@ -6,9 +6,23 @@ const STATUSES = new Set(['pending', 'in_progress', 'completed']);
 const nonneg = v =>
   v === undefined || v === null || (Number.isFinite(Number(v)) && Number(v) >= 0);
 
+const isBlank = (v) => v === undefined || v === null || String(v).trim() === '';
+
 function validate(b, newRecord = false) {
-  if (newRecord && (!b.equipment_id || !b.maintenance_type || !b.maintenance_date))
-    return 'equipment_id, maintenance_type and maintenance_date are required.';
+  if (newRecord) {
+    if (
+      isBlank(b.equipment_id) ||
+      isBlank(b.maintenance_type) ||
+      isBlank(b.maintenance_date) ||
+      isBlank(b.meter_reading) ||
+      isBlank(b.next_service_hours) ||
+      isBlank(b.cost) ||
+      isBlank(b.status) ||
+      isBlank(b.description)
+    ) {
+      return 'All fields are required: equipment_id, maintenance_type, maintenance_date, meter_reading, next_service_hours, cost, status and description.';
+    }
+  }
   if (b.maintenance_type && !TYPES.has(b.maintenance_type))
     return 'maintenance_type must be regular_service, repair, inspection or breakdown.';
   if (b.status && !STATUSES.has(b.status))
@@ -98,8 +112,23 @@ export async function affected(req, res, next) {
 export async function addPart(req, res, next) {
   try {
     const b = req.body;
-    if (!b.name || !b.unit || !nonneg(b.quantity) || !nonneg(b.price))
-      return sendError(res, 'name, unit, non-negative quantity and price are required.', 400);
+    if (
+      isBlank(b.name) ||
+      isBlank(b.part_code) ||
+      isBlank(b.category) ||
+      isBlank(b.unit) ||
+      isBlank(b.quantity) ||
+      isBlank(b.min_stock) ||
+      isBlank(b.price)
+    ) {
+      return sendError(
+        res,
+        'All fields are required: name, part_code, category, unit, quantity, min_stock and price.',
+        400
+      );
+    }
+    if (!nonneg(b.quantity) || !nonneg(b.min_stock) || !nonneg(b.price))
+      return sendError(res, 'quantity, min_stock and price cannot be negative.', 400);
     return sendSuccess(
       res,
       'Spare part created successfully',

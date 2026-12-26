@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
+  ArrowRight,
   CalendarDays,
   CheckCircle2,
+  ClipboardList,
   CreditCard,
   Download,
   FileText,
@@ -14,6 +17,7 @@ import {
   Share2,
   Timer,
   Tractor,
+  TrendingUp,
   Wrench,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
@@ -24,9 +28,10 @@ import InputField from '../components/InputField';
 import Loading from '../components/Loading';
 import StatusBadge from '../components/StatusBadge';
 import { EmptyState, ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import VoiceBookingsSection from '../components/VoiceBookingsSection';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
-import { dashboardApi } from '../services/api';
+import { dashboardApi, schedulingApi } from '../services/api';
 import loginSunrise from '../assets/login-sunrise.jpg';
 
 function money(val) {
@@ -40,12 +45,6 @@ function shortMoney(n) {
   if (num >= 100000) return `₹${(num / 100000).toFixed(2)}L`;
   if (num >= 1000) return `₹${(num / 1000).toFixed(1)}K`;
   return `₹${num}`;
-}
-
-function splitMachineName(raw = '') {
-  const match = String(raw).match(/^(.*)\s*\((.*)\)$/);
-  if (match) return { main: match[1], code: match[2] };
-  return { main: raw || '—', code: '' };
 }
 
 function NonFinancialHome({ role, name }) {
@@ -97,6 +96,7 @@ function NonFinancialHome({ role, name }) {
           </>
         )}
       </div>
+      {isManager && <VoiceBookingsSection />}
     </div>
   );
 }
@@ -111,6 +111,8 @@ export default function Dashboard() {
   const [toDate, setToDate] = useState('');
 
   const [data, setData] = useState(null);
+  const [operatorPool, setOperatorPool] = useState(null);
+  const [fleetSummary, setFleetSummary] = useState([]);
   const [loading, setLoading] = useState(isAuthorized);
   const [error, setError] = useState('');
   const [shareMsg, setShareMsg] = useState('');
@@ -135,8 +137,14 @@ export default function Dashboard() {
     setLoading(true);
     setError('');
     try {
-      const result = await dashboardApi.getOwnerDashboard(buildParams());
+      const [result, opPool, fleet] = await Promise.all([
+        dashboardApi.getOwnerDashboard(buildParams()),
+        schedulingApi.getOperatorsSummary().catch(() => null),
+        schedulingApi.getFleetSummary().catch(() => []),
+      ]);
       setData(result || null);
+      if (opPool) setOperatorPool(opPool);
+      setFleetSummary(fleet);
     } catch (err) {
       setError(err?.message || 'Failed to load dashboard metrics.');
       setData(null);
@@ -149,10 +157,16 @@ export default function Dashboard() {
     if (!isAuthorized) return;
     if ((fromDate && !toDate) || (!fromDate && toDate)) return;
     let active = true;
-    dashboardApi
-      .getOwnerDashboard(buildParams())
-      .then((result) => {
-        if (active) setData(result || null);
+    Promise.all([
+      dashboardApi.getOwnerDashboard(buildParams()),
+      schedulingApi.getOperatorsSummary().catch(() => null),
+      schedulingApi.getFleetSummary().catch(() => []),
+    ])
+      .then(([result, opPool, fleet]) => {
+        if (!active) return;
+        setData(result || null);
+        if (opPool) setOperatorPool(opPool);
+        setFleetSummary(fleet);
       })
       .catch((err) => {
         if (!active) return;
@@ -207,33 +221,6 @@ export default function Dashboard() {
       income: Number(item.income ?? 0),
     })
   );
-  const runningCostByMachine = (
-    Array.isArray(data?.running_cost_by_machine) ? data.running_cost_by_machine : []
-  ).map((item) => ({
-    ...item,
-    equipment_name: item.equipment_name || item.name,
-    cost: Number(item.running_cost ?? item.cost ?? 0),
-  }));
-  const rawUtil = Array.isArray(data?.machine_utilization)
-    ? data.machine_utilization
-    : Array.isArray(data?.equipment_utilization)
-    ? data.equipment_utilization
-    : [];
-  const utilization = rawUtil.map((item) => {
-    const completed = Number(item.completed_hours ?? 0);
-    const scheduled = Number(item.scheduled_hours ?? 0);
-    const pct =
-      item.utilization_percent !== undefined
-        ? Number(item.utilization_percent)
-        : scheduled > 0
-        ? Math.round((completed / scheduled) * 100)
-        : 0;
-    return {
-      ...item,
-      equipment_name: item.equipment_name || item.name,
-      utilization_percent: pct,
-    };
-  });
   const villageDues = (
     Array.isArray(data?.village_outstanding_dues) ? data.village_outstanding_dues : []
   ).map((item) => ({
@@ -325,29 +312,6 @@ export default function Dashboard() {
     }
   };
 
-  // Combine income & running cost by machine for the grouped column chart
-  const machineComparisons = incomeByMachine.map((item, idx) => {
-    const costMatch =
-      runningCostByMachine.find(
-        (c) =>
-          (c.id !== undefined && c.id === item.id) ||
-          c.equipment_name === item.equipment_name
-      ) || runningCostByMachine[idx];
-    const income = Number(item.income ?? 0);
-    const cost = Number(costMatch?.cost ?? 0);
-    return {
-      id: item.id ?? idx,
-      name: item.equipment_name || '—',
-      income,
-      cost,
-    };
-  });
-
-  const maxColVal = Math.max(
-    ...machineComparisons.flatMap((m) => [m.income, m.cost]),
-    1
-  );
-
   // Collections donut math
   const upiItem = collections.find((c) => String(c.label).toLowerCase() === 'upi');
   const cashItem = collections.find((c) => String(c.label).toLowerCase() === 'cash');
@@ -369,6 +333,21 @@ export default function Dashboard() {
     { label: 'Operator wages', value: Number(expenses.operator_wages ?? 0), icon: HardHat },
   ];
   const totalExpenses = expenseItems.reduce((sum, e) => sum + e.value, 0);
+  const seasonIncomeNum = Number(summary.income_this_season ?? 0);
+  const netProfit = seasonIncomeNum - totalExpenses;
+  const profitMargin =
+    seasonIncomeNum > 0 ? Math.round((netProfit / seasonIncomeNum) * 100) : null;
+  const outstandingNum = Number(summary.outstanding_dues ?? 0);
+  const collectionTotal = totalCollected + outstandingNum;
+  const collectionPct =
+    collectionTotal > 0 ? Math.round((totalCollected / collectionTotal) * 100) : null;
+  const openSubsidyCount = subsidyClaims.filter(
+    (s) => !['approved', 'disbursed', 'paid', 'closed'].includes(String(s.claim_status || '').toLowerCase())
+  ).length;
+  const totalSubsidyClaimed = subsidyClaims.reduce(
+    (sum, s) => sum + Number(s.claimed_amount ?? 0),
+    0
+  );
 
   return (
     <div className="page">
@@ -436,7 +415,31 @@ export default function Dashboard() {
         </section>
       ) : (
         <>
-          {/* 4 Gradient Money KPI Cards */}
+          {/* Quick Owner Actions */}
+          <div className="dash-quick-actions" aria-label="Quick actions">
+            <Link to="/bookings" className="dash-qa-btn">
+              <ClipboardList size={16} aria-hidden="true" />
+              <span>Bookings</span>
+            </Link>
+            <Link to="/scheduling" className="dash-qa-btn">
+              <CalendarDays size={16} aria-hidden="true" />
+              <span>Schedule</span>
+            </Link>
+            <Link to="/invoices" className="dash-qa-btn">
+              <FileText size={16} aria-hidden="true" />
+              <span>Invoices</span>
+            </Link>
+            <Link to="/payments" className="dash-qa-btn">
+              <CreditCard size={16} aria-hidden="true" />
+              <span>Record Payment</span>
+            </Link>
+            <Link to="/maintenance" className="dash-qa-btn">
+              <Wrench size={16} aria-hidden="true" />
+              <span>Maintenance</span>
+            </Link>
+          </div>
+
+          {/* 4 Money KPI Cards */}
           <div className="stats-grid kpis-gradient">
             <DashboardCard
               title="Income Today"
@@ -489,86 +492,132 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Grouped Column Chart + Utilization Rings + Donut Pie */}
+          {/* Second Row: 4 Essential Business KPI Cards */}
+          <div className="stats-grid kpis-gradient kpis-secondary">
+            <DashboardCard
+              title="Net Operating Profit"
+              value={summary.income_this_season !== undefined ? money(netProfit) : '—'}
+              helper={profitMargin !== null ? `${profitMargin}% season margin` : 'Season income minus expenses'}
+              icon={TrendingUp}
+            />
+            <DashboardCard
+              title="Total Expenses"
+              value={money(totalExpenses)}
+              helper="Fuel, maintenance & wages"
+              icon={Fuel}
+            />
+            <DashboardCard
+              title="Total Collected"
+              value={money(totalCollected)}
+              helper={collectionPct !== null ? `${collectionPct}% of billed total` : 'UPI + Cash collections'}
+              icon={CheckCircle2}
+            />
+            <DashboardCard
+              title="Subsidy Claims"
+              value={money(totalSubsidyClaimed)}
+              helper={`${openSubsidyCount} open claim(s)`}
+              icon={FileText}
+            />
+            <DashboardCard
+              title="Operators Available"
+              value={
+                operatorPool
+                  ? `${operatorPool.available_operators} / ${operatorPool.total_operators}`
+                  : '—'
+              }
+              helper={
+                operatorPool
+                  ? `${operatorPool.busy_operators} currently assigned`
+                  : 'Auto-updates on dispatch'
+              }
+              icon={Timer}
+            />
+          </div>
+
+          {/* Profit & Action Alerts + Cash vs UPI */}
+          {fleetSummary.length > 0 && (
+            <div className="stats-grid">
+              {fleetSummary.map((item) => (
+                <DashboardCard
+                  key={item.equipment_type}
+                  title={
+                    item.equipment_type === 'tractor'
+                      ? 'Tractor + Rotavator'
+                      : item.equipment_type === 'seed_drill'
+                      ? 'Seed Drill'
+                      : item.equipment_type === 'combine_harvester'
+                      ? 'Combine Harvester'
+                      : 'Straw Reaper'
+                  }
+                  value={`${item.available} / ${item.total}`}
+                  helper={`${item.busy} busy${item.maintenance ? ` · ${item.maintenance} maint.` : ''}`}
+                  icon={Tractor}
+                />
+              ))}
+            </div>
+          )}
+
           <div className="grid-2">
-            <section className="card dash-wide">
-              <div className="card-body">
-                <div className="chart-title-row">
-                  <h3 className="card-title">Income and running cost by machine</h3>
-                  <div className="chart-key">
-                    <span style={{ '--k': '#1f5c39' }}>Income</span>
-                    <span style={{ '--k': '#d69a3a' }}>Running cost</span>
-                  </div>
-                </div>
-                {machineComparisons.length === 0 ? (
-                  <EmptyState
-                    title="No machine financial data"
-                    description="Income and running cost comparisons will appear once returned by the backend."
-                  />
-                ) : (
-                  <div className="cols-grid">
-                    {machineComparisons.map((m) => {
-                      const label = splitMachineName(m.name);
-                      return (
-                        <div key={m.id}>
-                          <div className="col-plot">
-                            <div
-                              className="col-bar in"
-                              style={{ height: `${(m.income / maxColVal) * 100}%` }}
-                              title={money(m.income)}
-                            >
-                              <span>{shortMoney(m.income)}</span>
-                            </div>
-                            <div
-                              className="col-bar out"
-                              style={{ height: `${(m.cost / maxColVal) * 100}%` }}
-                              title={money(m.cost)}
-                            >
-                              <span>{shortMoney(m.cost)}</span>
-                            </div>
-                          </div>
-                          <div className="col-name">
-                            <b>{label.main}</b>
-                            {label.code && <small>{label.code}</small>}
-                          </div>
-                          <div className="col-left-pill">
-                            {money(m.income - m.cost)} after running cost
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </section>
 
             <section className="card">
               <div className="card-body">
-                <h3 className="card-title">Equipment utilization</h3>
-                {utilization.length === 0 ? (
-                  <EmptyState
-                    title="No utilization data"
-                    description="Equipment utilization percentages will load from the backend."
-                  />
-                ) : (
-                  <div className="rings-grid">
-                    {utilization.map((u, idx) => {
-                      const pct = Math.max(0, Math.min(100, Number(u.utilization_percent ?? 0)));
-                      const label = splitMachineName(u.equipment_name);
-                      return (
-                        <div key={u.id ?? idx}>
-                          <div className="ring-circle" style={{ '--v': pct }}>
-                            <b>{pct}%</b>
-                          </div>
-                          <b style={{ display: 'block', fontSize: 14 }}>{label.main}</b>
-                          {label.code && (
-                            <small style={{ color: 'var(--mute)' }}>{label.code}</small>
-                          )}
-                        </div>
-                      );
-                    })}
+                <h3 className="card-title">Profit &amp; Action Alerts</h3>
+                <div className="dash-profit-box">
+                  <span className="stat-icon">
+                    <TrendingUp size={20} />
+                  </span>
+                  <div>
+                    <small>Net Operating Profit (Season)</small>
+                    <strong>{summary.income_this_season !== undefined ? money(netProfit) : '—'}</strong>
+                    <span className="dash-profit-sub">
+                      {profitMargin !== null ? `${profitMargin}% margin` : 'Based on recorded expenses'}
+                      {collectionPct !== null ? ` · ${collectionPct}% collected` : ''}
+                    </span>
                   </div>
-                )}
+                </div>
+
+                <div className="dash-alerts-list">
+                  <Link to="/maintenance" className="dash-alert-item">
+                    <span className="dash-alert-label">
+                      <Wrench size={15} aria-hidden="true" />
+                      Machines under maintenance
+                    </span>
+                    <span className="dash-alert-right">
+                      <b>{summary.equipment_under_maintenance ?? 0}</b>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </span>
+                  </Link>
+                  <Link to="/maintenance" className="dash-alert-item">
+                    <span className="dash-alert-label">
+                      <AlertTriangle size={15} aria-hidden="true" />
+                      Upcoming services due
+                    </span>
+                    <span className="dash-alert-right">
+                      <b>{upcomingMaint.length}</b>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </span>
+                  </Link>
+                  <Link to="/payments" className="dash-alert-item">
+                    <span className="dash-alert-label">
+                      <MapPin size={15} aria-hidden="true" />
+                      Villages with pending dues
+                    </span>
+                    <span className="dash-alert-right">
+                      <b>{villageDues.filter((v) => Number(v.outstanding_amount ?? 0) > 0).length}</b>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </span>
+                  </Link>
+                  <Link to="/reports" className="dash-alert-item">
+                    <span className="dash-alert-label">
+                      <FileText size={15} aria-hidden="true" />
+                      Open subsidy claims
+                    </span>
+                    <span className="dash-alert-right">
+                      <b>{openSubsidyCount}</b>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </span>
+                  </Link>
+                </div>
               </div>
             </section>
 
@@ -782,6 +831,8 @@ export default function Dashboard() {
               )}
             </div>
           </section>
+
+          <VoiceBookingsSection />
         </>
       )}
     </div>

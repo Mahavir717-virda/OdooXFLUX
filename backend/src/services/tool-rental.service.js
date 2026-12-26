@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { getSettings } from './settings.service.js';
 
 const error = (m, c = 409) => Object.assign(new Error(m), { statusCode: c });
 
@@ -13,6 +14,8 @@ export async function checkout(data) {
     if (!['sprayer', 'water_pump'].includes(e.equipment_type))
       throw error('Only battery sprayers and water pumps can be rented as small tools.', 400);
     if (e.status !== 'available') throw error('Tool is not available.');
+    const settings = await getSettings(c);
+    const defaultDeposit = Number(settings?.default_deposit_amount ?? 1000);
     const rate = data.daily_rate ?? e.rental_rate ?? 300;
     const r = await c.query(
       `INSERT INTO tool_rentals (
@@ -43,7 +46,7 @@ export async function checkout(data) {
         data.equipment_id,
         data.checkout_date,
         data.expected_return_date,
-        data.deposit_amount ?? 1000,
+        data.deposit_amount ?? defaultDeposit,
         rate,
         data.rental_amount ?? null,
         data.condition_before || null,
@@ -117,7 +120,7 @@ export async function returnTool(id, data) {
   }
 }
 
-export async function listRentals({ status, farmer_id }) {
+export async function listRentals({ status, farmer_id, farmer_user_id }) {
   const r = await pool.query(
     `SELECT tr.*,
             e.name AS equipment_name,
@@ -129,8 +132,9 @@ export async function listRentals({ status, farmer_id }) {
      JOIN users u ON u.id = f.user_id
      WHERE ($1::text IS NULL OR tr.status = $1)
        AND ($2::int IS NULL OR tr.farmer_id = $2)
+       AND ($3::int IS NULL OR f.user_id = $3)
      ORDER BY tr.checkout_date DESC`,
-    [status || null, farmer_id || null]
+    [status || null, farmer_id || null, farmer_user_id || null]
   );
   return r.rows;
 }

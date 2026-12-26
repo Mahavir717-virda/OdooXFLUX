@@ -20,6 +20,7 @@ export default function Signup() {
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [village, setVillage] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -46,6 +47,11 @@ export default function Signup() {
       : !INDIAN_PHONE_REGEX.test(phone.trim()) &&
         !(phone.trim().startsWith('+91') && INDIAN_PHONE_REGEX.test(normalizedPhone))
       ? 'Enter a valid 10-digit Indian mobile number.'
+      : '',
+    village: !village.trim()
+      ? 'Village name is required.'
+      : village.trim().length < 2
+      ? 'Enter a valid village name.'
       : '',
     email: !email.trim()
       ? 'Email address is required.'
@@ -77,6 +83,7 @@ export default function Signup() {
     setTouched({
       fullName: true,
       phone: true,
+      village: true,
       email: true,
       password: true,
       confirmPassword: true,
@@ -91,6 +98,7 @@ export default function Signup() {
       const result = await register({
         name: fullName.trim(),
         phone: normalizedPhone,
+        village: village.trim(),
         email: email.trim(),
         password,
         role: 'farmer',
@@ -157,6 +165,22 @@ export default function Signup() {
           }}
           onBlur={() => markTouched('phone')}
           error={touched.phone ? errors.phone : ''}
+          required
+          disabled={loading}
+        />
+
+        <InputField
+          label="Village"
+          name="village"
+          type="text"
+          placeholder="Enter your village name"
+          value={village}
+          onChange={(e) => {
+            setVillage(e.target.value);
+            if (apiError) setApiError('');
+          }}
+          onBlur={() => markTouched('village')}
+          error={touched.village ? errors.village : ''}
           required
           disabled={loading}
         />
@@ -233,7 +257,7 @@ export default function Signup() {
           type="submit"
           variant="primary"
           size="lg"
-          disabled={loading || !isFormValid}
+          disabled={!isFormValid}
           style={{ width: '100%', marginTop: 4 }}
         >
           {loading ? (

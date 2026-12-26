@@ -30,7 +30,7 @@ export default function ProtectedRoute({ children }) {
           <h3 className="state-title">Access Restricted</h3>
           <p className="state-description">
             Your role ({role || 'unknown'}) does not have access to this module.
-            Please use the sidebar to open an authorized section.
+            Please use the navigation menu to open an authorized section.
           </p>
         </div>
       </div>
