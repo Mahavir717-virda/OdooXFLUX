@@ -8,7 +8,7 @@ const router = Router();
 router.use(authMiddleware);
 
 router.post('/', allowRoles('admin', 'manager'), create);
-router.get('/', allowRoles('admin', 'manager', 'operator'), list);
+router.get('/', allowRoles('admin', 'manager', 'operator', 'farmer'), list);
 router.get('/:id', allowRoles('admin', 'manager', 'operator', 'farmer'), getById);
 router.put('/:id', allowRoles('admin', 'manager'), update);
 router.get('/:id/bookings', allowRoles('admin', 'manager', 'operator', 'farmer'), bookings);
