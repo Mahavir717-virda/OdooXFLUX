@@ -72,14 +72,25 @@ async function attachConfirmationMessage(client, booking) {
   return updated;
 }
 
+export async function getBookingByVoiceCallSid(callSid) {
+  if (!callSid) return null;
+  const result = await pool.query(`${bookingSelect} WHERE b.voice_call_sid = $1`, [callSid]);
+  return result.rows[0] || null;
+}
+
 export async function createBooking(data) {
+  if (data.voice_call_sid) {
+    const existing = await getBookingByVoiceCallSid(data.voice_call_sid);
+    if (existing) return existing;
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const result = await client.query(
       `INSERT INTO bookings
-        (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, request_source, notes, voice_note_url, parent_booking_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, request_source, notes, voice_note_url, parent_booking_id, voice_call_sid, voice_transcript)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *`,
       [
         data.farmer_id,
@@ -92,6 +103,8 @@ export async function createBooking(data) {
         data.notes || null,
         data.voice_note_url || null,
         data.parent_booking_id || null,
+        data.voice_call_sid || null,
+        data.voice_transcript || null,
       ]
     );
     const booking = await attachConfirmationMessage(client, result.rows[0]);

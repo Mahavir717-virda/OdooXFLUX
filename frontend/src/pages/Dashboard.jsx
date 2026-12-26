@@ -20,6 +20,7 @@ import InputField from '../components/InputField';
 import Loading from '../components/Loading';
 import StatusBadge from '../components/StatusBadge';
 import { EmptyState, ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import VoiceBookingsSection from '../components/VoiceBookingsSection';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
 import { dashboardApi } from '../services/api';
@@ -114,6 +115,7 @@ function NonFinancialHome({ role, name }) {
           </>
         )}
       </div>
+      {isManager && <VoiceBookingsSection />}
     </div>
   );
 }
@@ -610,6 +612,8 @@ export default function Dashboard() {
               emptyTitle="No subsidy claims reported"
             />
           </section>
+
+          <VoiceBookingsSection />
         </>
       )}
     </div>

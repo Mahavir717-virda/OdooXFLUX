@@ -1,4 +1,7 @@
+import bcrypt from 'bcrypt';
+import crypto from 'crypto';
 import pool from '../config/db.js';
+import { normalizeIndianPhone } from './sms.service.js';
 
 export async function createFarmer({
   user_id,
@@ -132,4 +135,105 @@ export async function getFarmerBookings(id) {
     farmer,
     bookings: bookingsResult.rows,
   };
+}
+
+/**
+ * Look up an existing farmer by normalized phone number (matches E.164, 10-digit, or 91-prefixed).
+ */
+export async function getFarmerByPhone(rawPhone) {
+  const normalized = normalizeIndianPhone(rawPhone);
+  if (!normalized) return null;
+  const digits10 = normalized.replace(/^\+91/, '');
+
+  const result = await pool.query(
+    `SELECT f.id, f.user_id, u.name, u.email, u.phone,
+            f.village_id, v.name AS village_name, v.district,
+            f.address, f.land_area, f.status,
+            f.whatsapp_opt_in, f.preferred_language
+     FROM farmers f
+     JOIN users u ON u.id = f.user_id
+     LEFT JOIN villages v ON v.id = f.village_id
+     WHERE u.phone = $1 OR u.phone = $2 OR RIGHT(REGEXP_REPLACE(COALESCE(u.phone, ''), '[^0-9]', '', 'g'), 10) = $3
+     LIMIT 1`,
+    [normalized, digits10, digits10]
+  );
+  return result.rows[0] || null;
+}
+
+/**
+ * Find an existing farmer by phone or safely register a new farmer + village if needed.
+ * Never creates duplicate farmer accounts for the same phone number.
+ */
+export async function findOrRegisterVoiceFarmer({ phone, name, villageName }) {
+  const existing = await getFarmerByPhone(phone);
+  if (existing) return existing;
+
+  const normalized = normalizeIndianPhone(phone);
+  if (!normalized) {
+    throw new Error('Valid caller phone number is required to register a farmer.');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // Re-check inside transaction to avoid race conditions on concurrent calls
+    const digits10 = normalized.replace(/^\+91/, '');
+    const existingUser = await client.query(
+      `SELECT id, name, phone, role FROM users
+       WHERE phone = $1 OR phone = $2 OR RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3
+       LIMIT 1`,
+      [normalized, digits10, digits10]
+    );
+
+    let villageId = null;
+    if (villageName && String(villageName).trim()) {
+      const cleanVillage = String(villageName).trim();
+      const vRes = await client.query(
+        'SELECT id FROM villages WHERE LOWER(name) = LOWER($1) LIMIT 1',
+        [cleanVillage]
+      );
+      if (vRes.rows[0]) {
+        villageId = vRes.rows[0].id;
+      } else {
+        const insertedV = await client.query(
+          'INSERT INTO villages (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id',
+          [cleanVillage]
+        );
+        villageId = insertedV.rows[0].id;
+      }
+    }
+
+    let userId;
+    if (existingUser.rows[0]) {
+      userId = existingUser.rows[0].id;
+    } else {
+      const placeholderEmail = `voice_${digits10}_${crypto.randomBytes(3).toString('hex')}@dharti.local`;
+      const randomPassword = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
+      const userRes = await client.query(
+        `INSERT INTO users (name, email, phone, password, role)
+         VALUES ($1, $2, $3, $4, 'farmer')
+         RETURNING id`,
+        [String(name || 'किसान').trim(), placeholderEmail, normalized, randomPassword]
+      );
+      userId = userRes.rows[0].id;
+    }
+
+    const farmerRes = await client.query(
+      `INSERT INTO farmers (user_id, village_id, preferred_language, status)
+       VALUES ($1, $2, 'hi', 'active')
+       ON CONFLICT (user_id) DO UPDATE
+       SET village_id = COALESCE(farmers.village_id, EXCLUDED.village_id)
+       RETURNING id`,
+      [userId, villageId]
+    );
+
+    await client.query('COMMIT');
+    return await getFarmerById(farmerRes.rows[0].id);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }

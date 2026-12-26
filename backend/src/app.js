@@ -22,6 +22,7 @@ import billingRoutes from './routes/billing.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import reportRoutes from './routes/report.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
+import voiceRoutes from './voice/voice.routes.js';
 
 const app = express();
 
@@ -109,6 +110,7 @@ app.use('/api/v1/billing', billingRoutes);
 app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
+app.use('/api/v1/voice', voiceRoutes);
 
 // 404 and centralized error handling
 app.use(notFoundHandler);

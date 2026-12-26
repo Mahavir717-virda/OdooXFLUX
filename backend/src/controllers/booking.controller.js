@@ -3,7 +3,7 @@ import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
 const CROPS = new Set(['soybean', 'wheat']);
-const SOURCES = new Set(['phone', 'missed_call', 'whatsapp', 'walk_in']);
+const SOURCES = new Set(['phone', 'missed_call', 'whatsapp', 'walk_in', 'voice']);
 const STATUSES = new Set(['pending', 'confirmed', 'assigned', 'in_progress', 'completed', 'cancelled']);
 
 function validate(body, creating = false) {
