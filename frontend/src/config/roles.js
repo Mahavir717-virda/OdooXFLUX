@@ -12,6 +12,7 @@ const ALL_ROLES = [ROLES.ADMIN, ROLES.MANAGER, ROLES.OPERATOR, ROLES.FARMER];
  * Backend authorization remains the actual security boundary.
  */
 export const ROUTE_ROLES = {
+  '/dashboard': ALL_ROLES,
   '/': ALL_ROLES,
   '/farmers': [ROLES.ADMIN, ROLES.MANAGER],
   '/villages': [ROLES.ADMIN, ROLES.MANAGER],

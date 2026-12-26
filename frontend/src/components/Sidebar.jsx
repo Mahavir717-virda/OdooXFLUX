@@ -25,7 +25,7 @@ const NAVIGATION_GROUPS = [
   {
     label: 'Overview',
     items: [
-      { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+      { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
     ],
   },
   {

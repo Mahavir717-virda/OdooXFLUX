@@ -4,6 +4,10 @@ import Sidebar from '../components/Sidebar';
 import Navbar from '../components/Navbar';
 
 const ROUTE_META = {
+  '/dashboard': {
+    title: 'Dashboard',
+    subtitle: 'Overview of Dharti Agri Rentals operations',
+  },
   '/': {
     title: 'Dashboard',
     subtitle: 'Overview of Dharti Agri Rentals operations',

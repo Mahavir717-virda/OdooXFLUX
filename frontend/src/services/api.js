@@ -115,6 +115,7 @@ export const endpoints = {
     register: '/auth/register',
     me: '/auth/me',
     logout: '/auth/logout',
+    forgotPassword: '/auth/forgot-password',
   },
   dashboard: '/reports/dashboard',
   farmers: '/farmers',
@@ -143,7 +144,10 @@ export const endpoints = {
 
 export const authApi = {
   login: async (credentials) => unwrapData(await api.post(endpoints.auth.login, credentials)),
+  register: async (payload) => unwrapData(await api.post(endpoints.auth.register, payload)),
   me: async () => unwrapData(await api.get(endpoints.auth.me)),
+  forgotPassword: async (payload) =>
+    unwrapData(await api.post(endpoints.auth.forgotPassword, payload)),
   logout: async () => {
     try {
       await api.post(endpoints.auth.logout);

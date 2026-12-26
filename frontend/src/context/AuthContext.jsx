@@ -101,6 +101,22 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const register = useCallback(async (payload) => {
+    setLoading(true);
+    try {
+      const result = await authApi.register(payload);
+      const token = result?.token || result?.accessToken || result?.access_token;
+      const resolvedUser = normalizeUser(result?.user ?? result);
+      if (token && resolvedUser) {
+        tokenStorage.set(token);
+        setUser(resolvedUser);
+      }
+      return { token: Boolean(token), user: resolvedUser, raw: result };
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     await authApi.logout();
     clearSession();
@@ -113,6 +129,7 @@ export function AuthProvider({ children }) {
     initializing,
     isAuthenticated: Boolean(user && tokenStorage.get()),
     login,
+    register,
     logout,
   };
 
