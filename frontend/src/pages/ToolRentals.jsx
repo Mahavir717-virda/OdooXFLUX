@@ -11,6 +11,7 @@ import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
 import { farmersApi, toolRentalsApi } from '../services/api';
+import axios from "axios"
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -284,21 +285,21 @@ export default function ToolRentals() {
     },
     ...(canManage
       ? [
-          {
-            key: 'actions',
-            label: 'Action',
-            render: (row) => (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={ArrowRightLeft}
-                onClick={() => openCheckout(row)}
-              >
-                Checkout
-              </Button>
-            ),
-          },
-        ]
+        {
+          key: 'actions',
+          label: 'Action',
+          render: (row) => (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={ArrowRightLeft}
+              onClick={() => openCheckout(row)}
+            >
+              Checkout
+            </Button>
+          ),
+        },
+      ]
       : []),
   ];
 
@@ -340,21 +341,21 @@ export default function ToolRentals() {
     },
     ...(canManage
       ? [
-          {
-            key: 'actions',
-            label: 'Action',
-            render: (row) => (
-              <Button
-                variant="primary"
-                size="sm"
-                icon={RotateCcw}
-                onClick={() => openReturn(row)}
-              >
-                Record Return
-              </Button>
-            ),
-          },
-        ]
+        {
+          key: 'actions',
+          label: 'Action',
+          render: (row) => (
+            <Button
+              variant="primary"
+              size="sm"
+              icon={RotateCcw}
+              onClick={() => openReturn(row)}
+            >
+              Record Return
+            </Button>
+          ),
+        },
+      ]
       : []),
   ];
 
@@ -490,7 +491,6 @@ export default function ToolRentals() {
           />
         )}
       </section>
-
       {/* Checkout Modal */}
       <Modal
         isOpen={checkoutOpen}

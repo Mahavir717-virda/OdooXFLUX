@@ -22,7 +22,6 @@ import billingRoutes from './routes/billing.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import reportRoutes from './routes/report.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
-import voiceRoutes from './voice/voice.routes.js';
 import voiceTestRoutes from './voice/voice-test.routes.js';
 
 const app = express();
@@ -39,8 +38,9 @@ const DEV_ORIGINS = [
 const envOrigins = [
   ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',') : []),
   ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+  ...(process.env.PUBLIC_BASE_URL ? [process.env.PUBLIC_BASE_URL] : []),
 ]
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 const allowedOrigins =
   process.env.NODE_ENV === 'production'
@@ -116,7 +116,6 @@ app.use('/api/v1/notifications', notificationRoutes);
 if (process.env.NODE_ENV !== 'production') {
   app.use('/api/v1/voice/test', voiceTestRoutes);
 }
-app.use('/api/v1/voice', voiceRoutes);
 
 // 404 and centralized error handling
 app.use(notFoundHandler);

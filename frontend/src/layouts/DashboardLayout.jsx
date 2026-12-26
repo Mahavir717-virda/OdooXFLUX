@@ -1,7 +1,6 @@
-import { useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
-import Navbar from '../components/Navbar';
+import ReverbNavbar from '../components/ReverbNavbar';
+import '../styles/reverb-navbar.css';
 
 const ROUTE_META = {
   '/dashboard': {
@@ -71,7 +70,6 @@ const ROUTE_META = {
 };
 
 export default function DashboardLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const { pathname } = useLocation();
   const meta = ROUTE_META[pathname] || {
     title: 'Dharti Agri Rentals',
@@ -79,18 +77,16 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="app-shell">
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      <div className="app-main">
-        <Navbar
-          title={meta.title}
-          subtitle={meta.subtitle}
-          onMenuClick={() => setSidebarOpen(true)}
-        />
-        <main className="app-content">
-          <Outlet />
-        </main>
+    <div className="reverb-dashboard-page">
+      <div className="dashboard-farm-bg" aria-hidden="true" />
+      <ReverbNavbar />
+      <div className="reverb-dashboard-heading">
+        <h1>{meta.title}</h1>
+        <p>{meta.subtitle}</p>
       </div>
+      <main className="app-content">
+        <Outlet />
+      </main>
     </div>
   );
 }

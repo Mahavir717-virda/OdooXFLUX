@@ -1,7 +1,40 @@
+import pool from '../config/db.js';
 import * as tools from '../services/tool-rental.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
 const valid = (v) => Number.isFinite(Number(v)) && Number(v) >= 0;
+
+export async function add(req, res, next) {
+  try {
+
+    const { toolId, rate, condition } = req.body
+
+    if (!toolId || !rate || !condition)
+      return sendError(
+        res,
+        'All the fields are required',
+        400
+      );
+
+    const result = await pool.query("insert into tool_rentals (equipment_id , deposite_amount , condition_before) values ($1, $2, $3)", [toolId, rate, condition])
+
+    if (result.rows.length === 0) {
+      return sendError(
+        res,
+        'Error in adding details in db',
+        404
+      );
+    }
+
+    return sendSuccess(
+      res,
+      'Tool Added successfully',
+    );
+
+  } catch (e) {
+    next(e);
+  }
+}
 
 export async function checkout(req, res, next) {
   try {
