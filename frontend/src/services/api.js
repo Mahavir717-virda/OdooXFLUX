@@ -129,7 +129,9 @@ export const endpoints = {
   rainfall: '/rainfall',
   workTracking: '/work-tracking',
   toolRentals: '/tool-rentals',
+  tools: '/tools',
   maintenance: '/maintenance',
+  spareParts: '/spare-parts',
   fuelRecords: '/fuel-records',
   invoices: '/billing',
   payments: '/payments',
@@ -205,6 +207,59 @@ export const schedulingApi = {
 export const rainfallApi = {
   list: async (params) => unwrapList(await api.get(endpoints.rainfall, { params })),
   create: async (payload) => unwrapData(await api.post(endpoints.rainfall, payload)),
+};
+
+export const workTrackingApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.workTracking, { params })),
+  startJob: async (id, payload) =>
+    unwrapData(await api.post(`${endpoints.workTracking}/${id}/start`, payload)),
+  completeJob: async (id, payload, isFormData = false) =>
+    unwrapData(
+      await api.post(
+        `${endpoints.workTracking}/${id}/complete`,
+        payload,
+        isFormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined
+      )
+    ),
+  confirmJob: async (id, payload) =>
+    unwrapData(await api.post(`${endpoints.workTracking}/${id}/confirm`, payload)),
+};
+
+export const toolRentalsApi = {
+  listTools: async (params) => unwrapList(await api.get(endpoints.tools, { params })),
+  listRentals: async (params) =>
+    unwrapList(await api.get(endpoints.toolRentals, { params })),
+  checkout: async (payload) =>
+    unwrapData(await api.post(`${endpoints.toolRentals}/checkout`, payload)),
+  returnTool: async (id, payload) =>
+    unwrapData(await api.post(`${endpoints.toolRentals}/${id}/return`, payload)),
+};
+
+export const fuelRecordsApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.fuelRecords, { params })),
+  getSummary: async (params) =>
+    unwrapList(await api.get(`${endpoints.fuelRecords}/summary`, { params })),
+  create: async (payload) =>
+    unwrapData(await api.post(endpoints.fuelRecords, payload)),
+};
+
+export const maintenanceApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.maintenance, { params })),
+  getAlerts: async () =>
+    unwrapData(await api.get(`${endpoints.maintenance}/alerts`)),
+  getHistory: async (equipmentId) =>
+    unwrapList(await api.get(`${endpoints.maintenance}/equipment/${equipmentId}/history`)),
+  create: async (payload) =>
+    unwrapData(await api.post(endpoints.maintenance, payload)),
+  reportBreakdown: async (payload) =>
+    unwrapData(await api.post(`${endpoints.maintenance}/breakdown`, payload)),
+};
+
+export const sparePartsApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.spareParts, { params })),
+  create: async (payload) => unwrapData(await api.post(endpoints.spareParts, payload)),
+  updateQuantity: async (id, payload) =>
+    unwrapData(await api.patch(`${endpoints.spareParts}/${id}/quantity`, payload)),
 };
 
 export default api;
