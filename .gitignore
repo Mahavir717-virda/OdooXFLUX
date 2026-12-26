@@ -4,6 +4,10 @@ node_modules/
 
 # Environment variables (catches backend/.env, frontend/.env, etc.)
 **/.env
+# Dependencies
+node_modules/
+
+# Environment variables
 .env
 .env.local
 .env.*.local
@@ -26,3 +30,19 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+yarn-error.log*
+pnpm-debug.log*
+
+# Build & runtime outputs
+dist/
+build/
+coverage/
+.nyc_output/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
