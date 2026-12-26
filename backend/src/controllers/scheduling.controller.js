@@ -1,4 +1,5 @@
 import * as scheduling from '../services/scheduling.service.js';
+import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
 function window(body) {
@@ -20,12 +21,16 @@ export async function assign(req, res, next) {
     const { booking_id, equipment_id, operator_id } = req.body;
     if (!booking_id || !equipment_id || !operator_id)
       return sendError(res, 'booking_id, equipment_id and operator_id are required.', 400);
-    return sendSuccess(
-      res,
-      'Booking assigned successfully',
-      await scheduling.createAssignment(req.body),
-      201
-    );
+    const assignment = await scheduling.createAssignment(req.body);
+    getFarmerPhoneByBookingId(assignment.booking_id)
+      .then((phone) =>
+        sendSMS(
+          phone,
+          `Dharti Agri Rentals: An operator has been assigned to your booking ${assignment.booking_id}. Contact our team for details.`
+        )
+      )
+      .catch((err) => console.error('[SMS] Assignment error:', err.message));
+    return sendSuccess(res, 'Booking assigned successfully', assignment, 201);
   } catch (e) {
     next(e);
   }

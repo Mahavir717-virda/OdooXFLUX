@@ -1,19 +1,28 @@
 import pool from '../config/db.js';
 
 export async function createFarmer({ user_id, village_id, address, land_area, status }) {
-  const result = await pool.query(
-    `INSERT INTO farmers (user_id, village_id, address, land_area, status)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING *`,
-    [
-      user_id,
-      village_id || null,
-      address || null,
-      land_area ?? null,
-      status ? String(status).toLowerCase() : 'active',
-    ]
-  );
-  return result.rows[0];
+  try {
+    const result = await pool.query(
+      `INSERT INTO farmers (user_id, village_id, address, land_area, status)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [
+        user_id,
+        village_id || null,
+        address || null,
+        land_area ?? null,
+        status ? String(status).toLowerCase() : 'active',
+      ]
+    );
+    return result.rows[0];
+  } catch (err) {
+    if (err.code === '23505') {
+      const error = new Error('A farmer profile already exists for this user.');
+      error.statusCode = 409;
+      throw error;
+    }
+    throw err;
+  }
 }
 
 export async function getAllFarmers() {
