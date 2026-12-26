@@ -54,6 +54,31 @@
   --color-neutral-bg: #edf1ec;
   --color-neutral-text: #4c5b51;
   --color-neutral-border: #d5ddd4;
+  /* Typography Colors — Warm Editorial Ink */
+  --color-text: #1f2420;
+  --color-text-secondary: #5c635b;
+  --color-text-muted: #888f84;
+
+  /* Semantic / Status Colors — Refined, Low-Saturation */
+  --color-success-bg: #eef7f1;
+  --color-success-text: #1d633d;
+  --color-success-border: #d2e7d9;
+
+  --color-warning-bg: #fcf6e8;
+  --color-warning-text: #8c5c07;
+  --color-warning-border: #f0dfb7;
+
+  --color-danger-bg: #fdf1f1;
+  --color-danger-text: #9e2a2b;
+  --color-danger-border: #f1cece;
+
+  --color-info-bg: #eff5fb;
+  --color-info-text: #1f5a8f;
+  --color-info-border: #d0e1f2;
+
+  --color-neutral-bg: #f3f2ed;
+  --color-neutral-text: #555a53;
+  --color-neutral-border: #e1dfd6;
 
   --sidebar-width: 240px;
   --topbar-height: 66px;
@@ -68,11 +93,11 @@
   /* Layout */
   --sidebar-width: 252px;
   --topbar-height: 64px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --shadow-sm: 0 2px 6px rgba(45, 52, 42, 0.045);
-  --shadow-md: 0 6px 18px rgba(45, 52, 42, 0.07);
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(28, 35, 29, 0.03), 0 8px 24px -14px rgba(28, 35, 29, 0.09);
+  --shadow-md: 0 4px 14px rgba(28, 35, 29, 0.07), 0 12px 32px -12px rgba(28, 35, 29, 0.08);
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
@@ -413,14 +438,16 @@ p {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  gap: 18px;
 }
 
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
+  padding: 6px 2px 2px;
 }
 
 .page-header-text h2 {
@@ -665,7 +692,7 @@ p {
   border: 1px solid transparent;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btn:disabled {
@@ -849,7 +876,7 @@ p {
 }
 
 /* ==========================================================================
-   Tables
+   Tables — Clean Editorial Design
    ========================================================================== */
 
 .table-wrapper {
@@ -862,6 +889,7 @@ p {
   border-collapse: collapse;
   font-size: 14.5px;
   text-align: left;
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table th {
@@ -881,6 +909,7 @@ p {
   border-bottom: 1px solid var(--line);
   color: var(--ink);
   vertical-align: middle;
+  transition: background-color 0.12s ease;
 }
 
 .data-table tbody tr:last-child td {
@@ -892,7 +921,7 @@ p {
 }
 
 /* ==========================================================================
-   Status Badges
+   Status Badges — Subtle Modern Pills
    ========================================================================== */
 
 .status-badge {
@@ -905,13 +934,15 @@ p {
   font-weight: 600;
   border: 1px solid transparent;
   white-space: nowrap;
+  line-height: 1.4;
 }
 
 .status-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background-color: currentColor;
+  flex-shrink: 0;
 }
 
 .status-success {

@@ -19,7 +19,7 @@ function resolveAuthenticatedCaller(req) {
 
 export async function register(req, res, next) {
   try {
-    const { name, email, phone, password } = req.body;
+    const { name, email, phone, password, village, village_name } = req.body;
 
     if (!name || !password) {
       return sendError(res, 'name and password are required.', 400);
@@ -30,7 +30,14 @@ export async function register(req, res, next) {
     }
 
     // Public registration always creates a farmer account
-    const user = await registerUser({ name, email, phone, password, role: 'farmer' });
+    const user = await registerUser({
+      name,
+      email,
+      phone,
+      password,
+      role: 'farmer',
+      villageName: village || village_name || null,
+    });
     return sendSuccess(res, 'User registered successfully', user, 201);
   } catch (err) {
     next(err);

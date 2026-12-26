@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   History,
+  Pencil,
   Plus,
   RefreshCw,
   Wrench,
@@ -21,6 +22,34 @@ import { equipmentApi, maintenanceApi, sparePartsApi } from '../services/api';
 
 function getId(item) {
   return item?.id ?? item?._id;
+}
+
+function getTodayIST() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function formatLocalDate(value) {
+  if (!value) return '—';
+  const str = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return str.slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatEquipment(row) {
+  const name = row?.equipment_name || row?.equipment?.name || row?.name;
+  const code = row?.equipment_code || row?.equipment?.code || row?.code;
+  if (!name) return '—';
+  return code ? `${name} (${code})` : name;
 }
 
 const SERVICE_TYPES = [
@@ -62,8 +91,9 @@ export default function Maintenance() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Add / Breakdown modal
-  const [modalMode, setModalMode] = useState(null); // 'maintenance' | 'breakdown' | null
+  // Add / Edit / Breakdown modal
+  const [modalMode, setModalMode] = useState(null); // 'maintenance' | 'breakdown' | 'edit' | null
+  const [editingRecord, setEditingRecord] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -79,6 +109,7 @@ export default function Maintenance() {
   const [partModalRow, setPartModalRow] = useState(null);
   const [partsList, setPartsList] = useState([]);
   const [partForm, setPartForm] = useState({ spare_part_id: '', quantity_used: '1' });
+  const [partErrors, setPartErrors] = useState({});
   const [partError, setPartError] = useState('');
   const [usingPart, setUsingPart] = useState(false);
 
@@ -143,11 +174,34 @@ export default function Maintenance() {
   }, []);
 
   const openModal = (mode) => {
+    setEditingRecord(null);
     setModalMode(mode);
     setForm({
       ...EMPTY_FORM,
       service_type: mode === 'breakdown' ? 'breakdown' : 'regular_service',
-      service_date: new Date().toISOString().slice(0, 10),
+      service_date: getTodayIST(),
+    });
+    setFieldErrors({});
+    setFormError('');
+  };
+
+  const openEditModal = (row) => {
+    setEditingRecord(row);
+    setModalMode('edit');
+    setForm({
+      equipment_id: String(row.equipment_id ?? ''),
+      service_type: String(row.service_type || row.maintenance_type || 'regular_service').toLowerCase(),
+      engine_hour_reading:
+        row.engine_hour_reading ?? row.meter_reading ?? '',
+      next_service_threshold:
+        row.next_service_threshold ?? row.next_service_hours ?? '',
+      cost: row.cost ?? '',
+      service_date:
+        formatLocalDate(row.service_date || row.maintenance_date) === '—'
+          ? getTodayIST()
+          : formatLocalDate(row.service_date || row.maintenance_date),
+      status: String(row.status || 'pending').toLowerCase(),
+      description: row.description || '',
     });
     setFieldErrors({});
     setFormError('');
@@ -156,13 +210,27 @@ export default function Maintenance() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
-    if (!form.equipment_id) errors.equipment_id = 'Select equipment.';
+    if (modalMode !== 'edit' && !form.equipment_id) errors.equipment_id = 'Select equipment.';
+    if (modalMode !== 'breakdown' && !form.service_type) errors.service_type = 'Select service type.';
     if (!form.service_date) errors.service_date = 'Select maintenance date.';
-    if (form.engine_hour_reading !== '' && Number(form.engine_hour_reading) < 0) {
+    if (form.engine_hour_reading === '' || form.engine_hour_reading === null) {
+      errors.engine_hour_reading = 'Enter engine-hour reading.';
+    } else if (Number(form.engine_hour_reading) < 0) {
       errors.engine_hour_reading = 'Cannot be negative.';
     }
-    if (form.cost !== '' && Number(form.cost) < 0) {
+    if (form.next_service_threshold === '' || form.next_service_threshold === null) {
+      errors.next_service_threshold = 'Enter next service threshold.';
+    } else if (Number(form.next_service_threshold) < 0) {
+      errors.next_service_threshold = 'Cannot be negative.';
+    }
+    if (form.cost === '' || form.cost === null) {
+      errors.cost = 'Enter maintenance cost.';
+    } else if (Number(form.cost) < 0) {
       errors.cost = 'Cost cannot be negative.';
+    }
+    if (!form.status) errors.status = 'Select status.';
+    if (!form.description.trim()) {
+      errors.description = 'Enter maintenance details / issue description.';
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -189,7 +257,10 @@ export default function Maintenance() {
     };
 
     try {
-      if (modalMode === 'breakdown') {
+      if (modalMode === 'edit' && editingRecord) {
+        await maintenanceApi.update(getId(editingRecord), payload);
+        setSuccess('Maintenance record updated.');
+      } else if (modalMode === 'breakdown') {
         await maintenanceApi.reportBreakdown(payload);
         setSuccess('Breakdown reported successfully.');
       } else {
@@ -197,6 +268,7 @@ export default function Maintenance() {
         setSuccess('Maintenance record added.');
       }
       setModalMode(null);
+      setEditingRecord(null);
       await loadData();
     } catch (err) {
       setFormError(err?.message || 'Failed to save record.');
@@ -207,7 +279,7 @@ export default function Maintenance() {
 
   const openHistory = async (row) => {
     const eqId = row.equipment_id ?? row.equipment?.id;
-    setHistoryEquipment(row.equipment_name || row.equipment?.name || `Equipment #${eqId}`);
+    setHistoryEquipment(formatEquipment(row) !== '—' ? formatEquipment(row) : `Equipment #${eqId}`);
     setHistoryRows([]);
     setHistoryError('');
     if (!eqId) return;
@@ -224,10 +296,19 @@ export default function Maintenance() {
 
   const handleUsePartSubmit = async (e) => {
     e.preventDefault();
-    if (!partForm.spare_part_id || Number(partForm.quantity_used) <= 0) {
-      setPartError('Select a spare part and enter a positive quantity.');
-      return;
+    const errors = {};
+    if (!partForm.spare_part_id) errors.spare_part_id = 'Select a spare part.';
+    const qty = Number(partForm.quantity_used);
+    if (partForm.quantity_used === '' || !Number.isFinite(qty) || qty <= 0) {
+      errors.quantity_used = 'Enter a positive quantity.';
+    } else {
+      const selected = partsList.find((p) => String(getId(p)) === String(partForm.spare_part_id));
+      if (selected && qty > Number(selected.quantity ?? 0)) {
+        errors.quantity_used = `Only ${selected.quantity} ${selected.unit || 'pcs'} in stock.`;
+      }
     }
+    setPartErrors(errors);
+    if (Object.keys(errors).length > 0) return;
     setUsingPart(true);
     setPartError('');
     setSuccess('');
@@ -247,15 +328,12 @@ export default function Maintenance() {
     {
       key: 'service_date',
       label: 'Date',
-      render: (row) =>
-        row.service_date || row.maintenance_date
-          ? String(row.service_date || row.maintenance_date).slice(0, 10)
-          : '—',
+      render: (row) => formatLocalDate(row.service_date || row.maintenance_date),
     },
     {
       key: 'equipment',
       label: 'Equipment',
-      render: (row) => row.equipment_name || row.equipment?.name || '—',
+      render: (row) => formatEquipment(row),
     },
     {
       key: 'service_type',
@@ -296,6 +374,14 @@ export default function Maintenance() {
       label: 'Actions',
       render: (row) => (
         <div className="row-actions">
+          <Button
+            variant="outline"
+            size="sm"
+            icon={Pencil}
+            onClick={() => openEditModal(row)}
+          >
+            Edit
+          </Button>
           {String(row.status || '').toLowerCase() !== 'completed' && (
             <Button
               variant="outline"
@@ -319,6 +405,7 @@ export default function Maintenance() {
             onClick={async () => {
               setPartModalRow(row);
               setPartForm({ spare_part_id: '', quantity_used: '1' });
+              setPartErrors({});
               setPartError('');
               try {
                 setPartsList(await sparePartsApi.list());
@@ -341,7 +428,7 @@ export default function Maintenance() {
     {
       key: 'equipment_name',
       label: 'Equipment',
-      render: (row) => row.equipment_name || '—',
+      render: (row) => formatEquipment(row),
     },
     {
       key: 'meter_reading',
@@ -388,13 +475,12 @@ export default function Maintenance() {
     {
       key: 'equipment',
       label: 'Equipment',
-      render: (row) => row.equipment_name || row.equipment?.name || '—',
+      render: (row) => formatEquipment(row),
     },
     {
       key: 'requested_date',
       label: 'Requested Date',
-      render: (row) =>
-        row.requested_date ? String(row.requested_date).slice(0, 10) : '—',
+      render: (row) => formatLocalDate(row.requested_date),
     },
     {
       key: 'status',
@@ -536,15 +622,33 @@ export default function Maintenance() {
         <SparePartsPanel />
       )}
 
-      {/* Add Maintenance / Breakdown Modal */}
+      {/* Add / Edit Maintenance / Breakdown Modal */}
       <Modal
         isOpen={Boolean(modalMode)}
-        title={modalMode === 'breakdown' ? 'Report Equipment Breakdown' : 'Add Maintenance Record'}
+        title={
+          modalMode === 'edit'
+            ? 'Edit Maintenance Record'
+            : modalMode === 'breakdown'
+            ? 'Report Equipment Breakdown'
+            : 'Add Maintenance Record'
+        }
         subtitle="Fields marked with * are required."
-        onClose={() => !submitting && setModalMode(null)}
+        onClose={() => {
+          if (!submitting) {
+            setModalMode(null);
+            setEditingRecord(null);
+          }
+        }}
         footer={
           <>
-            <Button variant="outline" onClick={() => setModalMode(null)} disabled={submitting}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setModalMode(null);
+                setEditingRecord(null);
+              }}
+              disabled={submitting}
+            >
               Cancel
             </Button>
             <Button
@@ -555,6 +659,8 @@ export default function Maintenance() {
             >
               {submitting
                 ? 'Saving...'
+                : modalMode === 'edit'
+                ? 'Update Record'
                 : modalMode === 'breakdown'
                 ? 'Submit Breakdown'
                 : 'Save Record'}
@@ -579,7 +685,7 @@ export default function Maintenance() {
               onChange={(e) => setForm((p) => ({ ...p, equipment_id: e.target.value }))}
               error={fieldErrors.equipment_id}
               required
-              disabled={submitting}
+              disabled={submitting || modalMode === 'edit'}
             />
             {modalMode !== 'breakdown' && (
               <InputField
@@ -588,7 +694,12 @@ export default function Maintenance() {
                 as="select"
                 options={SERVICE_TYPES}
                 value={form.service_type}
-                onChange={(e) => setForm((p) => ({ ...p, service_type: e.target.value }))}
+                onChange={(e) => {
+                  setForm((p) => ({ ...p, service_type: e.target.value }));
+                  setFieldErrors((p) => ({ ...p, service_type: '' }));
+                }}
+                error={fieldErrors.service_type}
+                required
                 disabled={submitting}
               />
             )}
@@ -597,7 +708,10 @@ export default function Maintenance() {
               name="service_date"
               type="date"
               value={form.service_date}
-              onChange={(e) => setForm((p) => ({ ...p, service_date: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, service_date: e.target.value }));
+                setFieldErrors((p) => ({ ...p, service_date: '' }));
+              }}
               error={fieldErrors.service_date}
               required
               disabled={submitting}
@@ -609,10 +723,12 @@ export default function Maintenance() {
               min="0"
               step="0.1"
               value={form.engine_hour_reading}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, engine_hour_reading: e.target.value }))
-              }
+              onChange={(e) => {
+                setForm((p) => ({ ...p, engine_hour_reading: e.target.value }));
+                setFieldErrors((p) => ({ ...p, engine_hour_reading: '' }));
+              }}
               error={fieldErrors.engine_hour_reading}
+              required
               disabled={submitting}
             />
             <InputField
@@ -622,9 +738,12 @@ export default function Maintenance() {
               min="0"
               step="0.1"
               value={form.next_service_threshold}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, next_service_threshold: e.target.value }))
-              }
+              onChange={(e) => {
+                setForm((p) => ({ ...p, next_service_threshold: e.target.value }));
+                setFieldErrors((p) => ({ ...p, next_service_threshold: '' }));
+              }}
+              error={fieldErrors.next_service_threshold}
+              required
               disabled={submitting}
             />
             <InputField
@@ -634,8 +753,12 @@ export default function Maintenance() {
               min="0"
               step="0.01"
               value={form.cost}
-              onChange={(e) => setForm((p) => ({ ...p, cost: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, cost: e.target.value }));
+                setFieldErrors((p) => ({ ...p, cost: '' }));
+              }}
               error={fieldErrors.cost}
+              required
               disabled={submitting}
             />
             <InputField
@@ -644,7 +767,12 @@ export default function Maintenance() {
               as="select"
               options={STATUS_OPTIONS}
               value={form.status}
-              onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, status: e.target.value }));
+                setFieldErrors((p) => ({ ...p, status: '' }));
+              }}
+              error={fieldErrors.status}
+              required
               disabled={submitting}
             />
             <InputField
@@ -652,7 +780,12 @@ export default function Maintenance() {
               name="description"
               as="textarea"
               value={form.description}
-              onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, description: e.target.value }));
+                setFieldErrors((p) => ({ ...p, description: '' }));
+              }}
+              error={fieldErrors.description}
+              required
               fullWidth
               disabled={submitting}
             />
@@ -687,7 +820,7 @@ export default function Maintenance() {
       <Modal
         isOpen={Boolean(partModalRow)}
         title="Record Spare Part Used"
-        subtitle={partModalRow ? `${partModalRow.equipment_name || 'Equipment'} — #${getId(partModalRow)}` : undefined}
+        subtitle={partModalRow ? `${formatEquipment(partModalRow)} — #${getId(partModalRow)}` : undefined}
         onClose={() => !usingPart && setPartModalRow(null)}
         footer={
           <>
@@ -735,7 +868,11 @@ export default function Maintenance() {
                 label: `${p.name} (Stock: ${p.quantity} ${p.unit || 'pcs'})`,
               }))}
               value={partForm.spare_part_id}
-              onChange={(e) => setPartForm((p) => ({ ...p, spare_part_id: e.target.value }))}
+              onChange={(e) => {
+                setPartForm((p) => ({ ...p, spare_part_id: e.target.value }));
+                setPartErrors((p) => ({ ...p, spare_part_id: '' }));
+              }}
+              error={partErrors.spare_part_id}
               required
               disabled={usingPart}
             />
@@ -746,7 +883,11 @@ export default function Maintenance() {
               min="0.01"
               step="0.01"
               value={partForm.quantity_used}
-              onChange={(e) => setPartForm((p) => ({ ...p, quantity_used: e.target.value }))}
+              onChange={(e) => {
+                setPartForm((p) => ({ ...p, quantity_used: e.target.value }));
+                setPartErrors((p) => ({ ...p, quantity_used: '' }));
+              }}
+              error={partErrors.quantity_used}
               required
               disabled={usingPart}
             />

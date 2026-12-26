@@ -106,13 +106,11 @@ export default function Billing() {
 
   // Generate modal
   const [genOpen, setGenOpen] = useState(false);
-  const [genSource, setGenSource] = useState('booking');
   const [genTargetId, setGenTargetId] = useState('');
   const [genDueDate, setGenDueDate] = useState('');
   const [genAsDraft, setGenAsDraft] = useState(false);
   const [genNotes, setGenNotes] = useState('');
   const [completedBookings, setCompletedBookings] = useState([]);
-  const [returnedRentals, setReturnedRentals] = useState([]);
   const [genError, setGenError] = useState('');
   const [generating, setGenerating] = useState(false);
 
@@ -379,12 +377,8 @@ export default function Billing() {
     setGenAsDraft(false);
     setGenNotes('');
     try {
-      const [bkList, trList] = await Promise.all([
-        bookingsApi.list({ status: 'completed' }).catch(() => []),
-        toolRentalsApi.listRentals({ status: 'returned' }).catch(() => []),
-      ]);
+      const bkList = await bookingsApi.list({ status: 'completed' }).catch(() => []);
       setCompletedBookings(bkList);
-      setReturnedRentals(trList);
     } catch {
       // Keep empty lists if unavailable
     }
@@ -393,7 +387,7 @@ export default function Billing() {
   const handleGenerate = async (e) => {
     e.preventDefault();
     if (!genTargetId) {
-      setGenError('Select a completed booking or returned tool rental.');
+      setGenError('Select a completed booking.');
       return;
     }
     setGenerating(true);
@@ -1195,18 +1189,18 @@ export default function Billing() {
           )}
           <div className="form-grid">
             <InputField
-              label="Invoice Source"
-              name="genSource"
+              label="Completed Booking"
+              name="genTargetId"
               as="select"
-              options={[
-                { value: 'booking', label: 'Completed Booking' },
-                { value: 'tool_rental', label: 'Returned Tool Rental' },
-              ]}
-              value={genSource}
-              onChange={(e) => {
-                setGenSource(e.target.value);
-                setGenTargetId('');
-              }}
+              placeholder="Select completed booking"
+              options={completedBookings.map((b) => ({
+                value: String(getId(b)),
+                label: `#${getId(b)} — ${b.farmer_name || 'Farmer'} (${b.equipment_type || ''})`,
+              }))}
+              value={genTargetId}
+              onChange={(e) => setGenTargetId(e.target.value)}
+              required
+              fullWidth
               disabled={generating}
             />
             <InputField
@@ -1216,30 +1210,7 @@ export default function Billing() {
               value={genDueDate}
               onChange={(e) => setGenDueDate(e.target.value)}
               disabled={generating}
-            />
-            <InputField
-              label={genSource === 'booking' ? 'Completed Booking' : 'Returned Tool Rental'}
-              name="genTargetId"
-              as="select"
-              placeholder={
-                genSource === 'booking' ? 'Select completed booking' : 'Select returned tool rental'
-              }
-              options={
-                genSource === 'booking'
-                  ? completedBookings.map((b) => ({
-                      value: String(getId(b)),
-                      label: `#${getId(b)} — ${b.farmer_name || 'Farmer'} (${b.equipment_type || ''})`,
-                    }))
-                  : returnedRentals.map((r) => ({
-                      value: String(getId(r)),
-                      label: `#${getId(r)} — ${r.farmer_name || 'Farmer'} (${r.equipment_name || r.tool_name || ''})`,
-                    }))
-              }
-              value={genTargetId}
-              onChange={(e) => setGenTargetId(e.target.value)}
-              required
               fullWidth
-              disabled={generating}
             />
             <InputField
               label="Notes (Optional)"

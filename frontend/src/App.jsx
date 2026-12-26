@@ -11,13 +11,9 @@ import ForgotPassword from './pages/ForgotPassword';
 
 import Dashboard from './pages/Dashboard';
 import Farmers from './pages/Farmers';
-import Villages from './pages/Villages';
-import Equipment from './pages/Equipment';
-import Operators from './pages/Operators';
 import Bookings from './pages/Bookings';
 import Scheduling from './pages/Scheduling';
 import WorkTracking from './pages/WorkTracking';
-import ToolRentals from './pages/ToolRentals';
 import Maintenance from './pages/Maintenance';
 import FuelRecords from './pages/FuelRecords';
 import Billing from './pages/Billing';
@@ -47,13 +43,9 @@ function App() {
           >
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/farmers" element={<Farmers />} />
-            <Route path="/villages" element={<Villages />} />
-            <Route path="/equipment" element={<Equipment />} />
-            <Route path="/operators" element={<Operators />} />
             <Route path="/bookings" element={<Bookings />} />
             <Route path="/schedule" element={<Scheduling />} />
             <Route path="/work-tracking" element={<WorkTracking />} />
-            <Route path="/tool-rentals" element={<ToolRentals />} />
             <Route path="/maintenance" element={<Maintenance />} />
             <Route path="/fuel-records" element={<FuelRecords />} />
             <Route path="/invoices" element={<Billing />} />

@@ -31,7 +31,7 @@ import { EmptyState, ErrorBanner, SuccessBanner } from '../components/StateMessa
 import VoiceBookingsSection from '../components/VoiceBookingsSection';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
-import { dashboardApi } from '../services/api';
+import { dashboardApi, schedulingApi } from '../services/api';
 import loginSunrise from '../assets/login-sunrise.jpg';
 
 function money(val) {
@@ -111,6 +111,8 @@ export default function Dashboard() {
   const [toDate, setToDate] = useState('');
 
   const [data, setData] = useState(null);
+  const [operatorPool, setOperatorPool] = useState(null);
+  const [fleetSummary, setFleetSummary] = useState([]);
   const [loading, setLoading] = useState(isAuthorized);
   const [error, setError] = useState('');
   const [shareMsg, setShareMsg] = useState('');
@@ -135,8 +137,14 @@ export default function Dashboard() {
     setLoading(true);
     setError('');
     try {
-      const result = await dashboardApi.getOwnerDashboard(buildParams());
+      const [result, opPool, fleet] = await Promise.all([
+        dashboardApi.getOwnerDashboard(buildParams()),
+        schedulingApi.getOperatorsSummary().catch(() => null),
+        schedulingApi.getFleetSummary().catch(() => []),
+      ]);
       setData(result || null);
+      if (opPool) setOperatorPool(opPool);
+      setFleetSummary(fleet);
     } catch (err) {
       setError(err?.message || 'Failed to load dashboard metrics.');
       setData(null);
@@ -149,10 +157,16 @@ export default function Dashboard() {
     if (!isAuthorized) return;
     if ((fromDate && !toDate) || (!fromDate && toDate)) return;
     let active = true;
-    dashboardApi
-      .getOwnerDashboard(buildParams())
-      .then((result) => {
-        if (active) setData(result || null);
+    Promise.all([
+      dashboardApi.getOwnerDashboard(buildParams()),
+      schedulingApi.getOperatorsSummary().catch(() => null),
+      schedulingApi.getFleetSummary().catch(() => []),
+    ])
+      .then(([result, opPool, fleet]) => {
+        if (!active) return;
+        setData(result || null);
+        if (opPool) setOperatorPool(opPool);
+        setFleetSummary(fleet);
       })
       .catch((err) => {
         if (!active) return;
@@ -504,9 +518,45 @@ export default function Dashboard() {
               helper={`${openSubsidyCount} open claim(s)`}
               icon={FileText}
             />
+            <DashboardCard
+              title="Operators Available"
+              value={
+                operatorPool
+                  ? `${operatorPool.available_operators} / ${operatorPool.total_operators}`
+                  : '—'
+              }
+              helper={
+                operatorPool
+                  ? `${operatorPool.busy_operators} currently assigned`
+                  : 'Auto-updates on dispatch'
+              }
+              icon={Timer}
+            />
           </div>
 
           {/* Profit & Action Alerts + Cash vs UPI */}
+          {fleetSummary.length > 0 && (
+            <div className="stats-grid">
+              {fleetSummary.map((item) => (
+                <DashboardCard
+                  key={item.equipment_type}
+                  title={
+                    item.equipment_type === 'tractor'
+                      ? 'Tractor + Rotavator'
+                      : item.equipment_type === 'seed_drill'
+                      ? 'Seed Drill'
+                      : item.equipment_type === 'combine_harvester'
+                      ? 'Combine Harvester'
+                      : 'Straw Reaper'
+                  }
+                  value={`${item.available} / ${item.total}`}
+                  helper={`${item.busy} busy${item.maintenance ? ` · ${item.maintenance} maint.` : ''}`}
+                  icon={Tractor}
+                />
+              ))}
+            </div>
+          )}
+
           <div className="grid-2">
 
             <section className="card">
