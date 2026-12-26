@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShieldCheck, Sprout, Sparkles, Timer } from 'lucide-react';
+import { ArrowRight, Sprout } from 'lucide-react';
 import loginSunrise from '../assets/login-sunrise.jpg';
 import heroHarvester from '../assets/rentals/hero-harvester.jpg';
 import heroSeedDrill from '../assets/rentals/hero-seed-drill.jpg';
@@ -320,20 +320,6 @@ export default function DhartiHero() {
             <a href="#features" className="dh-btn-glass">
               Explore Features
             </a>
-          </div>
-          <div className="dh-trust">
-            <span className="dh-trust-item">
-              <Sparkles size={15} aria-hidden="true" />
-              GST-Exempt Farm Rates
-            </span>
-            <span className="dh-trust-item">
-              <Timer size={15} aria-hidden="true" />
-              Fair Queue Scheduling
-            </span>
-            <span className="dh-trust-item">
-              <ShieldCheck size={15} aria-hidden="true" />
-              Verified Work Logs
-            </span>
           </div>
         </div>
       </div>
