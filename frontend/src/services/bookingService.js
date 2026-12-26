@@ -209,6 +209,15 @@ export const bookingsApi = {
   },
 };
 
+function getTodayIST() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 export const schedulingApi = {
   getSchedule: async (params) => {
     if (USE_MOCK_DATA) {
@@ -225,7 +234,7 @@ export const schedulingApi = {
     if (USE_MOCK_DATA) {
       return [...availabilityMockData];
     }
-    const date = params.date || new Date().toISOString().slice(0, 10);
+    const date = params.date || getTodayIST();
     const start_time = params.start_time || `${date}T06:00:00`;
     const end_time = params.end_time || `${date}T20:00:00`;
     const list = unwrapList(
@@ -249,7 +258,7 @@ export const schedulingApi = {
     if (USE_MOCK_DATA) {
       return [...operatorsMockData];
     }
-    const date = params.date || new Date().toISOString().slice(0, 10);
+    const date = params.date || getTodayIST();
     const start_time = params.start_time || `${date}T06:00:00`;
     const end_time = params.end_time || `${date}T20:00:00`;
     return unwrapList(
@@ -257,6 +266,18 @@ export const schedulingApi = {
         params: { start_time, end_time },
       })
     );
+  },
+
+  getSummary: async (params) => {
+    return unwrapData(await api.get('/scheduling/summary', { params }));
+  },
+
+  getOperatorsSummary: async (params) => {
+    return unwrapData(await api.get('/scheduling/operators-summary', { params }));
+  },
+
+  getFleetSummary: async (params) => {
+    return unwrapList(await api.get('/scheduling/fleet-summary', { params }));
   },
 
   getConflicts: async () => {

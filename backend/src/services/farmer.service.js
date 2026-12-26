@@ -3,9 +3,28 @@ import crypto from 'crypto';
 import pool from '../config/db.js';
 import { normalizeIndianPhone } from './sms.service.js';
 
+async function resolveVillageId(villageId, villageName) {
+  if (villageId) return villageId;
+  const clean = String(villageName || '').trim();
+  if (!clean) return null;
+  const existing = await pool.query(
+    'SELECT id FROM villages WHERE LOWER(name) = LOWER($1) LIMIT 1',
+    [clean]
+  );
+  if (existing.rows[0]) return existing.rows[0].id;
+  const inserted = await pool.query(
+    `INSERT INTO villages (name) VALUES ($1)
+     ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+     RETURNING id`,
+    [clean]
+  );
+  return inserted.rows[0]?.id || null;
+}
+
 export async function createFarmer({
   user_id,
   village_id,
+  village_name,
   address,
   land_area,
   status,
@@ -14,13 +33,14 @@ export async function createFarmer({
 }) {
   const optIn = whatsapp_opt_in === true;
   const lang = preferred_language === 'en' ? 'en' : 'hi';
+  const resolvedVillageId = await resolveVillageId(village_id, village_name);
   const result = await pool.query(
     `INSERT INTO farmers (user_id, village_id, address, land_area, status, whatsapp_opt_in, whatsapp_opt_in_at, preferred_language)
      VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 THEN CURRENT_TIMESTAMP ELSE NULL END, $7)
      RETURNING *`,
     [
       user_id,
-      village_id || null,
+      resolvedVillageId || null,
       address || null,
       land_area ?? null,
       status ? String(status).toLowerCase() : 'active',
@@ -67,10 +87,11 @@ export async function getFarmerById(id) {
 
 export async function updateFarmer(
   id,
-  { village_id, address, land_area, status, whatsapp_opt_in, preferred_language }
+  { village_id, village_name, address, land_area, status, whatsapp_opt_in, preferred_language }
 ) {
   const hasOptIn = typeof whatsapp_opt_in === 'boolean';
   const lang = preferred_language === 'en' ? 'en' : preferred_language === 'hi' ? 'hi' : null;
+  const resolvedVillageId = await resolveVillageId(village_id, village_name);
   const result = await pool.query(
     `UPDATE farmers
      SET village_id = COALESCE($1, village_id),
@@ -87,7 +108,7 @@ export async function updateFarmer(
      WHERE id = $7
      RETURNING *`,
     [
-      village_id || null,
+      resolvedVillageId || null,
       address ?? null,
       land_area ?? null,
       status ? String(status).toLowerCase() : null,

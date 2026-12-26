@@ -63,11 +63,21 @@ export default function DataTable({
           <tbody>
             {visibleRows.map((row, rowIndex) => (
               <tr key={row[keyField] ?? start + rowIndex}>
-                {columns.map((col) => (
-                  <td key={col.key} style={col.cellStyle}>
-                    {col.render ? col.render(row, start + rowIndex) : row[col.key] ?? '—'}
-                  </td>
-                ))}
+                {columns.map((col) => {
+                  const content = col.render
+                    ? col.render(row, start + rowIndex)
+                    : row[col.key] ?? '—';
+                  const isMutedDash = content === '—' || content === '' || content === null || content === undefined;
+                  return (
+                    <td
+                      key={col.key}
+                      className={isMutedDash ? 'cell-muted' : undefined}
+                      style={col.cellStyle}
+                    >
+                      {isMutedDash ? '—' : content}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -75,19 +85,7 @@ export default function DataTable({
       </div>
 
       {showPagination && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            padding: '12px 16px',
-            borderTop: '1px solid var(--color-border)',
-            flexWrap: 'wrap',
-            fontSize: 13,
-            color: 'var(--color-text-secondary)',
-          }}
-        >
+        <div className="table-pagination">
           <span>
             Showing {start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length}
           </span>

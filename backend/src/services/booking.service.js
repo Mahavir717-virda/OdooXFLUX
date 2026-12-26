@@ -104,8 +104,8 @@ export async function createBooking(data) {
     await client.query('BEGIN');
     const result = await client.query(
       `INSERT INTO bookings
-        (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, notes, voice_note_url, parent_booking_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, notes, voice_note_url, parent_booking_id, voice_call_sid, voice_transcript)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        RETURNING *`,
       [
         data.farmer_id,
@@ -464,8 +464,19 @@ export async function operatorAssignedToBooking(bookingId, userId) {
 }
 
 export async function getPendingBookings() {
-  // This is deliberately chronological; approved priority is exposed, never silently reordered.
-  return listBookings({ status: 'pending' });
+  // Scheduling priority order:
+  // 1) Manual priority approved first
+  // 2) Nearest requested date
+  // 3) Largest field area (acres)
+  const result = await pool.query(
+    `${bookingSelect}
+     WHERE b.status = 'pending'
+     ORDER BY b.priority_approved DESC,
+              b.requested_date ASC,
+              COALESCE(b.area_acres, 0) DESC,
+              b.id ASC`
+  );
+  return result.rows;
 }
 
 export async function setBookingPriority(

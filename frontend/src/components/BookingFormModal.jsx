@@ -45,7 +45,8 @@ const RENTAL_OPTIONS = [
     rate: 300,
     unit_label: 'Per day',
     billing_unit: 'day',
-    image: sprayerImg,
+    // Asset filenames in Images/ are swapped (Water Pumps.webp shows the backpack sprayer)
+    image: pumpImg,
   },
   {
     equipment_type: 'water_pump',
@@ -53,7 +54,7 @@ const RENTAL_OPTIONS = [
     rate: 300,
     unit_label: 'Per day',
     billing_unit: 'day',
-    image: pumpImg,
+    image: sprayerImg,
   },
 ];
 

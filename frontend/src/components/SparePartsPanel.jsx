@@ -29,6 +29,7 @@ export default function SparePartsPanel() {
   const [success, setSuccess] = useState('');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
 
+  const [editingPart, setEditingPart] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_PART);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -87,15 +88,34 @@ export default function SparePartsPanel() {
 
   const lowStockCount = useMemo(() => parts.filter(isLowStock).length, [parts]);
 
+  const openEditPart = (part) => {
+    setEditingPart(part);
+    setForm({
+      name: part.name || '',
+      part_code: part.part_code || '',
+      category: part.category || '',
+      quantity: String(part.quantity ?? 0),
+      min_stock: String(part.min_stock ?? 0),
+      unit: part.unit || 'pcs',
+      unit_price: part.unit_price ?? part.price ?? '',
+    });
+    setFieldErrors({});
+    setFormError('');
+    setAddOpen(true);
+  };
+
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
     if (!form.name.trim()) errors.name = 'Part name is required.';
+    if (!form.part_code.trim()) errors.part_code = 'Part code is required.';
+    if (!form.category.trim()) errors.category = 'Category is required.';
+    if (!form.unit.trim()) errors.unit = 'Unit is required.';
     if (form.quantity === '' || Number(form.quantity) < 0) {
       errors.quantity = 'Enter valid quantity (0 or more).';
     }
     if (form.min_stock === '' || Number(form.min_stock) < 0) {
-      errors.min_stock = 'Enter valid low-stock threshold.';
+      errors.min_stock = 'Enter valid low-stock threshold (0 or more).';
     }
     if (form.unit_price === '' || Number(form.unit_price) < 0) {
       errors.unit_price = 'Enter valid price (0 or more).';
@@ -107,7 +127,7 @@ export default function SparePartsPanel() {
     setFormError('');
     setSuccess('');
     try {
-      await sparePartsApi.create({
+      const payload = {
         name: form.name.trim(),
         part_code: form.part_code.trim() || undefined,
         category: form.category.trim() || undefined,
@@ -115,13 +135,20 @@ export default function SparePartsPanel() {
         min_stock: Number(form.min_stock),
         unit: form.unit.trim() || 'pcs',
         unit_price: form.unit_price === '' ? undefined : Number(form.unit_price),
-      });
-      setSuccess('Spare part added.');
+      };
+      if (editingPart) {
+        await sparePartsApi.update(getId(editingPart), payload);
+        setSuccess(`Spare part "${payload.name}" updated.`);
+      } else {
+        await sparePartsApi.create(payload);
+        setSuccess('Spare part added.');
+      }
       setAddOpen(false);
+      setEditingPart(null);
       setForm(EMPTY_PART);
       await loadParts();
     } catch (err) {
-      setFormError(err?.message || 'Failed to add spare part.');
+      setFormError(err?.message || 'Failed to save spare part.');
     } finally {
       setSubmitting(false);
     }
@@ -178,18 +205,27 @@ export default function SparePartsPanel() {
       key: 'actions',
       label: 'Action',
       render: (row) => (
-        <Button
-          variant="outline"
-          size="sm"
-          icon={Pencil}
-          onClick={() => {
-            setUpdatingPart(row);
-            setNewQty(String(row.quantity ?? row.stock ?? 0));
-            setQtyError('');
-          }}
-        >
-          Update Qty
-        </Button>
+        <div className="row-actions">
+          <Button
+            variant="outline"
+            size="sm"
+            icon={Pencil}
+            onClick={() => openEditPart(row)}
+          >
+            Edit
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setUpdatingPart(row);
+              setNewQty(String(row.quantity ?? row.stock ?? 0));
+              setQtyError('');
+            }}
+          >
+            Update Qty
+          </Button>
+        </div>
       ),
     },
   ];
@@ -219,6 +255,7 @@ export default function SparePartsPanel() {
             size="sm"
             icon={Plus}
             onClick={() => {
+              setEditingPart(null);
               setForm(EMPTY_PART);
               setFieldErrors({});
               setFormError('');
@@ -256,16 +293,28 @@ export default function SparePartsPanel() {
 
       <Modal
         isOpen={addOpen}
-        title="Add Spare Part"
+        title={editingPart ? 'Edit Spare Part' : 'Add Spare Part'}
         subtitle="Fields marked with * are required."
-        onClose={() => !submitting && setAddOpen(false)}
+        onClose={() => {
+          if (!submitting) {
+            setAddOpen(false);
+            setEditingPart(null);
+          }
+        }}
         footer={
           <>
-            <Button variant="outline" onClick={() => setAddOpen(false)} disabled={submitting}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setAddOpen(false);
+                setEditingPart(null);
+              }}
+              disabled={submitting}
+            >
               Cancel
             </Button>
             <Button type="submit" form="spare-part-form" variant="primary" disabled={submitting}>
-              {submitting ? 'Saving...' : 'Save Part'}
+              {submitting ? 'Saving...' : editingPart ? 'Update Part' : 'Save Part'}
             </Button>
           </>
         }
@@ -281,7 +330,10 @@ export default function SparePartsPanel() {
               label="Part Name"
               name="name"
               value={form.name}
-              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, name: e.target.value }));
+                setFieldErrors((p) => ({ ...p, name: '' }));
+              }}
               error={fieldErrors.name}
               required
               disabled={submitting}
@@ -290,23 +342,38 @@ export default function SparePartsPanel() {
               label="Part Code"
               name="part_code"
               value={form.part_code}
-              onChange={(e) => setForm((p) => ({ ...p, part_code: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, part_code: e.target.value }));
+                setFieldErrors((p) => ({ ...p, part_code: '' }));
+              }}
+              error={fieldErrors.part_code}
+              required
               disabled={submitting}
             />
             <InputField
               label="Category"
               name="category"
               value={form.category}
-              onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, category: e.target.value }));
+                setFieldErrors((p) => ({ ...p, category: '' }));
+              }}
+              error={fieldErrors.category}
               placeholder="e.g. Filter, Belt, Oil"
+              required
               disabled={submitting}
             />
             <InputField
               label="Unit"
               name="unit"
               value={form.unit}
-              onChange={(e) => setForm((p) => ({ ...p, unit: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, unit: e.target.value }));
+                setFieldErrors((p) => ({ ...p, unit: '' }));
+              }}
+              error={fieldErrors.unit}
               placeholder="pcs / L / kg"
+              required
               disabled={submitting}
             />
             <InputField

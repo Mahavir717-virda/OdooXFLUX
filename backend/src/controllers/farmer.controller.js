@@ -13,6 +13,8 @@ export async function create(req, res, next) {
     const {
       user_id,
       village_id,
+      village,
+      village_name,
       address,
       land_area,
       status,
@@ -25,6 +27,7 @@ export async function create(req, res, next) {
     const farmer = await createFarmer({
       user_id,
       village_id,
+      village_name: village || village_name || null,
       address,
       land_area,
       status,
@@ -80,6 +83,8 @@ export async function update(req, res, next) {
 
     const {
       village_id,
+      village,
+      village_name,
       address,
       land_area,
       status,
@@ -88,6 +93,7 @@ export async function update(req, res, next) {
     } = req.body;
     const farmer = await updateFarmer(req.params.id, {
       village_id,
+      village_name: village || village_name || null,
       address,
       land_area,
       status,

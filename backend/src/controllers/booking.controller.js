@@ -27,7 +27,7 @@ function validate(body, creating = false) {
     return 'farmer_id, equipment_type and requested_date are required.';
   if (body.crop && !CROPS.has(String(body.crop).toLowerCase()))
     return 'crop must be soybean or wheat.';
-  if (body.request_source && !SOURCES.has(body.redquest_source))
+  if (body.request_source && !SOURCES.has(body.request_source))
     return 'Invalid request_source.';
   if (body.status && !STATUSES.has(body.status))
     return 'Invalid booking status.';

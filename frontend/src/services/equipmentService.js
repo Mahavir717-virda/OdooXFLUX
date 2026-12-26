@@ -30,6 +30,21 @@ function normalizeOperator(row) {
   };
 }
 
+function getTodayIST() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function toNullableNumber(val) {
+  if (val === undefined || val === null || val === '') return undefined;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function normalizeMaintenance(row) {
   if (!row) return row;
   return {
@@ -219,23 +234,37 @@ export const maintenanceApi = {
     if (USE_MOCK_DATA) {
       return maintenanceAlertsMockData;
     }
-    const [upcoming, breakdowns, equipmentUnderMaint] = await Promise.all([
-      unwrapList(await api.get(`${endpoints.maintenance}/upcoming`)).catch(() => []),
-      unwrapList(await api.get(`${endpoints.maintenance}/breakdowns`)).catch(() => []),
-      unwrapList(
-        await api.get(endpoints.equipment, { params: { status: 'maintenance' } })
-      ).catch(() => []),
+    const [upcoming, breakdowns, equipmentUnderMaint, allMaint] = await Promise.all([
+      api
+        .get(`${endpoints.maintenance}/upcoming`)
+        .then((res) => unwrapList(res))
+        .catch(() => []),
+      api
+        .get(`${endpoints.maintenance}/breakdowns`)
+        .then((res) => unwrapList(res))
+        .catch(() => []),
+      api
+        .get(endpoints.equipment, { params: { status: 'maintenance' } })
+        .then((res) => unwrapList(res))
+        .catch(() => []),
+      api
+        .get(endpoints.maintenance)
+        .then((res) => unwrapList(res))
+        .catch(() => []),
     ]);
 
     const openBreakdowns = breakdowns.filter(
       (b) => String(b.status || '').toLowerCase() !== 'completed'
     );
+    const openRecords = allMaint.filter(
+      (m) => String(m.status || '').toLowerCase() !== 'completed'
+    );
 
     // Fetch affected bookings for active maintenance/breakdowns
     const affectedSets = await Promise.all(
-      openBreakdowns.slice(0, 10).map((b) =>
+      openRecords.slice(0, 15).map((m) =>
         api
-          .get(`${endpoints.maintenance}/${b.id}/affected-bookings`)
+          .get(`${endpoints.maintenance}/${m.id}/affected-bookings`)
           .then((res) => unwrapList(res))
           .catch(() => [])
       )
@@ -276,16 +305,16 @@ export const maintenanceApi = {
         payload.maintenance_type || payload.service_type || 'regular_service'
       ).toLowerCase(),
       description: payload.description || null,
-      meter_reading:
-        payload.meter_reading ?? payload.engine_hour_reading ?? undefined,
-      cost: payload.cost !== undefined && payload.cost !== '' ? Number(payload.cost) : 0,
+      meter_reading: toNullableNumber(
+        payload.meter_reading ?? payload.engine_hour_reading
+      ),
+      cost: toNullableNumber(payload.cost) ?? 0,
       maintenance_date:
-        payload.maintenance_date ||
-        payload.service_date ||
-        new Date().toISOString().slice(0, 10),
+        payload.maintenance_date || payload.service_date || getTodayIST(),
       scheduled_end_date: payload.scheduled_end_date || null,
-      next_service_hours:
-        payload.next_service_hours ?? payload.next_service_threshold ?? undefined,
+      next_service_hours: toNullableNumber(
+        payload.next_service_hours ?? payload.next_service_threshold
+      ),
       status: String(payload.status || 'pending').toLowerCase(),
     };
     return normalizeMaintenance(unwrapData(await api.post(endpoints.maintenance, body)));
@@ -294,13 +323,21 @@ export const maintenanceApi = {
   update: async (id, payload) => {
     if (USE_MOCK_DATA) return null;
     const body = {
-      maintenance_type: payload.maintenance_type || payload.service_type,
-      description: payload.description,
-      meter_reading: payload.meter_reading ?? payload.engine_hour_reading,
-      cost: payload.cost,
-      maintenance_date: payload.maintenance_date ?? payload.service_date,
-      scheduled_end_date: payload.scheduled_end_date,
-      next_service_hours: payload.next_service_hours ?? payload.next_service_threshold,
+      maintenance_type: payload.maintenance_type || payload.service_type || undefined,
+      description: payload.description === undefined ? undefined : payload.description || null,
+      meter_reading: toNullableNumber(
+        payload.meter_reading ?? payload.engine_hour_reading
+      ),
+      cost: toNullableNumber(payload.cost),
+      maintenance_date:
+        payload.maintenance_date || payload.service_date || undefined,
+      scheduled_end_date:
+        payload.scheduled_end_date === undefined
+          ? undefined
+          : payload.scheduled_end_date || null,
+      next_service_hours: toNullableNumber(
+        payload.next_service_hours ?? payload.next_service_threshold
+      ),
       status: payload.status ? String(payload.status).toLowerCase() : undefined,
     };
     return normalizeMaintenance(
@@ -366,6 +403,25 @@ export const sparePartsApi = {
       min_stock: Number(payload.min_stock ?? 0),
     };
     return normalizePart(unwrapData(await api.post(endpoints.spareParts, body)));
+  },
+
+  update: async (id, payload) => {
+    if (USE_MOCK_DATA) {
+      mockSpareParts = mockSpareParts.map((p) =>
+        String(p.id) === String(id) ? { ...p, ...payload } : p
+      );
+      return mockSpareParts.find((p) => String(p.id) === String(id));
+    }
+    const body = {
+      name: payload.name || undefined,
+      part_code: payload.part_code === undefined ? undefined : payload.part_code || null,
+      category: payload.category === undefined ? undefined : payload.category || null,
+      unit: payload.unit || undefined,
+      quantity: toNullableNumber(payload.quantity),
+      price: toNullableNumber(payload.price ?? payload.unit_price),
+      min_stock: toNullableNumber(payload.min_stock),
+    };
+    return normalizePart(unwrapData(await api.put(`${endpoints.spareParts}/${id}`, body)));
   },
 
   updateQuantity: async (id, payload) => {

@@ -137,7 +137,16 @@ export async function updateMaintenance(id, data) {
       );
       if (!other.rows.length)
         await c.query(
-          "UPDATE equipment SET status='available' WHERE id=$1 AND status='maintenance'",
+          `UPDATE equipment
+           SET status = CASE
+             WHEN EXISTS (
+               SELECT 1 FROM booking_assignments
+               WHERE equipment_id = $1
+                 AND status IN ('assigned', 'en_route', 'in_progress')
+             ) THEN 'booked'
+             ELSE 'available'
+           END
+           WHERE id = $1 AND status = 'maintenance'`,
           [m.equipment_id]
         );
     } else
@@ -158,6 +167,7 @@ export async function listMaintenance({ equipment_id, status, type }) {
   const r = await pool.query(
     `SELECT m.*,
             e.name AS equipment_name,
+            e.code AS equipment_code,
             e.meter_reading AS current_meter_reading
      FROM maintenance m
      JOIN equipment e ON e.id = m.equipment_id
@@ -174,6 +184,7 @@ export async function upcomingServices() {
   const r = await pool.query(
     `SELECT m.*,
             e.name AS equipment_name,
+            e.code AS equipment_code,
             e.meter_reading,
             (m.next_service_hours - e.meter_reading) AS hours_until_service,
             (e.meter_reading >= m.next_service_hours) AS is_due
@@ -198,6 +209,7 @@ export async function affectedBookings(id) {
             ba.start_time,
             ba.end_time,
             e.name AS equipment_name,
+            e.code AS equipment_code,
             u.name AS farmer_name,
             u.phone AS farmer_phone
      FROM maintenance m

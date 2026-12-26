@@ -12,8 +12,10 @@ Run these SQL files **in exact order** against an empty PostgreSQL database (e.g
 6. `backend/db/migrations/006_stabilization_fields.sql`
 7. `backend/db/migrations/007_whatsapp_notifications.sql`
 8. `backend/db/seed.sql` *(demo data & bcrypt-hashed demo accounts)*
+9. `backend/db/migrations/010_fixed_fleet_and_operators.sql` *(fixed fleet counts & 10 operators)*
+10. `backend/db/migrations/011_village_travel_times.sql` *(default symmetric village travel times)*
 
-Migrations `002`–`007` use `IF NOT EXISTS` and can be safely re-run on existing databases without duplicate-table or duplicate-column errors.
+Migrations `002`–`007` use `IF NOT EXISTS` and `010`–`011` use `ON CONFLICT ... DO NOTHING`, so they can be safely re-run on existing databases without duplicate-table or duplicate-column errors.
 
 ### Using `psql`
 ```bash
@@ -25,6 +27,8 @@ psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/005_stage4_feat
 psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/006_stabilization_fields.sql
 psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/007_whatsapp_notifications.sql
 psql -U postgres -d dharti_agri_rentals -f backend/db/seed.sql
+psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/010_fixed_fleet_and_operators.sql
+psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/011_village_travel_times.sql
 ```
 
 ## Demo Accounts (Local Development / Hackathon Demo Only)
@@ -38,6 +42,13 @@ psql -U postgres -d dharti_agri_rentals -f backend/db/seed.sql
 | Operator | `vikram@operator.com` | `9000000201` | `Operator@123` |
 | Operator | `ajay@operator.com` | `9000000202` | `Operator@123` |
 | Operator | `deepak@operator.com` | `9000000203` | `Operator@123` |
+| Operator | `raju@operator.com` | `9000000204` | `Operator@123` |
+| Operator | `sandeep@operator.com` | `9000000205` | `Operator@123` |
+| Operator | `manoj@operator.com` | `9000000206` | `Operator@123` |
+| Operator | `karan@operator.com` | `9000000207` | `Operator@123` |
+| Operator | `dinesh@operator.com` | `9000000208` | `Operator@123` |
+| Operator | `suresh.op@operator.com` | `9000000209` | `Operator@123` |
+| Operator | `prakash@operator.com` | `9000000210` | `Operator@123` |
 | Farmer | `ramesh@farmer.com` | `9000000101` | `Farmer@123` |
 | Farmer | `suresh@farmer.com` | `9000000102` | `Farmer@123` |
 | Farmer | `mahesh@farmer.com` | `9000000103` | `Farmer@123` |

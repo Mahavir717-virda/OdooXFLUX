@@ -2,14 +2,10 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
-  MapPin,
-  Tractor,
-  UserCog,
   ClipboardList,
   CalendarDays,
   Timer,
   Wrench,
-  Hammer,
   Fuel,
   FileText,
   CreditCard,
@@ -29,12 +25,9 @@ const NAVIGATION_GROUPS = [
     ],
   },
   {
-    label: 'Directory & Fleet',
+    label: 'Directory',
     items: [
       { label: 'Farmers', path: '/farmers', icon: Users },
-      { label: 'Villages', path: '/villages', icon: MapPin },
-      { label: 'Equipment', path: '/equipment', icon: Tractor },
-      { label: 'Operators', path: '/operators', icon: UserCog },
     ],
   },
   {
@@ -58,7 +51,6 @@ const NAVIGATION_GROUPS = [
           [ROLES.FARMER]: 'Work Confirmations',
         },
       },
-      { label: 'Tool Rentals', path: '/tool-rentals', icon: Hammer },
       { label: 'Maintenance', path: '/maintenance', icon: Wrench },
       { label: 'Fuel Records', path: '/fuel-records', icon: Fuel },
     ],
