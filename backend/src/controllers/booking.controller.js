@@ -215,8 +215,24 @@ export async function update(req, res, next) {
       return sendError(res, 'Access denied. You can only update your own bookings.', 403);
     }
 
+    const requestedTypes = Array.isArray(req.body.equipment_types) && req.body.equipment_types.length
+      ? [...new Set(req.body.equipment_types.map((t) => String(t).toLowerCase()))]
+      : req.body.equipment_type
+        ? [String(req.body.equipment_type).toLowerCase()]
+        : undefined;
+
+    if (requestedTypes) {
+      for (const eqType of requestedTypes) {
+        if (!RENTAL_BY_TYPE[eqType] && !['straw_reaper', 'rotavator'].includes(eqType)) {
+          return sendError(res, `Invalid rental category: ${eqType}.`, 400);
+        }
+      }
+    }
+
     const booking = await bookings.updateBooking(req.params.id, {
       ...req.body,
+      equipment_type: requestedTypes ? requestedTypes[0] : req.body.equipment_type,
+      equipment_types: requestedTypes,
       crop: req.body.crop?.toLowerCase(),
     });
     if (booking && req.body.requested_date && String(req.body.requested_date) !== String(existing.requested_date).slice(0, 10)) {

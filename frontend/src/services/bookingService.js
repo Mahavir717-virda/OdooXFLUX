@@ -125,7 +125,16 @@ export const bookingsApi = {
         payload.area_acres !== undefined && payload.area_acres !== ''
           ? Number(payload.area_acres)
           : undefined,
+      area_unit: payload.area_unit || undefined,
+      area_value:
+        payload.area_value !== undefined && payload.area_value !== ''
+          ? Number(payload.area_value)
+          : undefined,
       equipment_type: String(payload.equipment_type).toLowerCase(),
+      equipment_types:
+        Array.isArray(payload.equipment_types) && payload.equipment_types.length
+          ? [...new Set(payload.equipment_types.map((t) => String(t).toLowerCase()))]
+          : [String(payload.equipment_type).toLowerCase()],
       crop: payload.crop ? String(payload.crop).toLowerCase() : undefined,
       requested_date: payload.requested_date,
       request_source: String(payload.request_source || 'phone').toLowerCase(),
@@ -165,9 +174,20 @@ export const bookingsApi = {
         payload.area_acres !== undefined && payload.area_acres !== ''
           ? Number(payload.area_acres)
           : undefined,
+      area_unit: payload.area_unit || undefined,
+      area_value:
+        payload.area_value !== undefined && payload.area_value !== ''
+          ? Number(payload.area_value)
+          : undefined,
       equipment_type: payload.equipment_type
         ? String(payload.equipment_type).toLowerCase()
         : undefined,
+      equipment_types:
+        Array.isArray(payload.equipment_types) && payload.equipment_types.length
+          ? [...new Set(payload.equipment_types.map((t) => String(t).toLowerCase()))]
+          : payload.equipment_type
+            ? [String(payload.equipment_type).toLowerCase()]
+            : undefined,
       crop: payload.crop ? String(payload.crop).toLowerCase() : undefined,
       requested_date: payload.requested_date || undefined,
       request_source: payload.request_source
