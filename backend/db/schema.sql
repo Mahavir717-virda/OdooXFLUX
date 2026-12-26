@@ -148,24 +148,78 @@ CREATE TABLE tool_rentals (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE SEQUENCE IF NOT EXISTS invoice_number_seq START WITH 1 INCREMENT BY 1;
+
 CREATE TABLE invoices (
     id SERIAL PRIMARY KEY,
+    invoice_number VARCHAR(32) UNIQUE,
     booking_id INT UNIQUE REFERENCES bookings(id) ON DELETE RESTRICT,
     tool_rental_id INT UNIQUE REFERENCES tool_rentals(id) ON DELETE RESTRICT,
-    total_amount DECIMAL(10,2) NOT NULL CHECK (total_amount >= 0),
-    paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
-    balance_amount DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (balance_amount >= 0),
-    tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
+    subtotal_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (subtotal_amount >= 0),
+    additional_charges DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (additional_charges >= 0),
+    deductions_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (deductions_amount >= 0),
+    deposit_applied DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (deposit_applied >= 0),
+    total_amount DECIMAL(12,2) NOT NULL CHECK (total_amount >= 0),
+    paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+    balance_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (balance_amount >= 0),
+    tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
     status VARCHAR(20) NOT NULL DEFAULT 'unpaid'
-        CHECK (status IN ('unpaid', 'partial', 'paid', 'cancelled')),
+        CHECK (status IN ('draft', 'unpaid', 'partial', 'paid', 'overdue', 'cancelled')),
+    service_description TEXT,
+    notes TEXT,
+    cancelled_reason TEXT,
+    cancelled_by INT REFERENCES users(id) ON DELETE SET NULL,
+    cancelled_at TIMESTAMP,
+    finalized_at TIMESTAMP,
     invoice_date DATE NOT NULL DEFAULT CURRENT_DATE,
     due_date DATE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (
         (booking_id IS NOT NULL AND tool_rental_id IS NULL) OR
         (booking_id IS NULL AND tool_rental_id IS NOT NULL)
     ),
     CHECK (paid_amount + balance_amount = total_amount)
+);
+
+CREATE TABLE invoice_audit_logs (
+    id SERIAL PRIMARY KEY,
+    invoice_id INT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    action VARCHAR(40) NOT NULL
+        CHECK (action IN (
+            'created', 'auto_generated', 'draft_updated', 'finalized',
+            'adjusted', 'cancelled', 'payment_recorded', 'reminder_sent'
+        )),
+    performed_by INT REFERENCES users(id) ON DELETE SET NULL,
+    reason TEXT,
+    old_total DECIMAL(12,2),
+    new_total DECIMAL(12,2),
+    details JSONB,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE business_settings (
+    id INT PRIMARY KEY CHECK (id = 1),
+    business_name VARCHAR(150) NOT NULL DEFAULT 'Dharti Agri Rentals',
+    contact_phone VARCHAR(30) DEFAULT '',
+    contact_email VARCHAR(150) DEFAULT '',
+    office_address TEXT DEFAULT '',
+    default_due_days INT NOT NULL DEFAULT 15 CHECK (default_due_days >= 0 AND default_due_days <= 365),
+    gst_exempt_note TEXT NOT NULL DEFAULT 'GST is not charged: agricultural machine hire for farming services is GST-exempt.',
+    payment_instructions TEXT NOT NULL DEFAULT 'Pay via Cash or UPI at the Dharti Agri Rentals office. Please quote the invoice number as reference.',
+    default_rates JSONB NOT NULL DEFAULT '{
+        "tractor_rotavator": {"label": "Tractor + Rotavator", "rate": 1000, "unit": "hour"},
+        "tractor": {"label": "Tractor", "rate": 1000, "unit": "hour"},
+        "rotavator": {"label": "Rotavator", "rate": 1000, "unit": "hour"},
+        "seed_drill": {"label": "Seed Drill", "rate": 900, "unit": "acre"},
+        "combine_harvester": {"label": "Combine Harvester", "rate": 2000, "unit": "acre"},
+        "straw_reaper": {"label": "Straw Reaper", "rate": 1200, "unit": "acre"},
+        "small_tools": {"label": "Small Tools", "rate": 300, "unit": "day"},
+        "sprayer": {"label": "Sprayer", "rate": 300, "unit": "day"},
+        "water_pump": {"label": "Water Pump", "rate": 300, "unit": "day"}
+    }'::jsonb,
+    updated_by INT REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE payments (
@@ -278,6 +332,10 @@ CREATE INDEX idx_equipment_type ON equipment(equipment_type);
 CREATE INDEX idx_equipment_status ON equipment(status);
 CREATE INDEX idx_farmers_village_id ON farmers(village_id);
 CREATE INDEX idx_invoices_status ON invoices(status);
+CREATE INDEX idx_invoices_invoice_number ON invoices(invoice_number);
+CREATE INDEX idx_invoices_invoice_date ON invoices(invoice_date);
+CREATE INDEX idx_invoices_due_date ON invoices(due_date);
+CREATE INDEX idx_invoice_audit_logs_invoice_id ON invoice_audit_logs(invoice_id);
 CREATE INDEX idx_tool_rentals_farmer_id ON tool_rentals(farmer_id);
 CREATE INDEX idx_maintenance_equipment_id ON maintenance(equipment_id);
 CREATE INDEX idx_rainfall_village_date ON rainfall_records(village_id, recorded_date);

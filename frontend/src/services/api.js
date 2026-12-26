@@ -36,4 +36,5 @@ export {
   subsidiesApi,
   emisApi,
   notificationsApi,
+  settingsApi,
 } from './financeService';

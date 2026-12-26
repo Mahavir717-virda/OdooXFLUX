@@ -8,6 +8,7 @@ export async function recordPayment({
   amount,
   payment_method,
   transaction_id,
+  performed_by = null,
 }) {
   const c = await pool.connect();
   try {
@@ -18,6 +19,8 @@ export async function recordPayment({
     if (!invoice) throw fail('Invoice not found.', 404);
     if (invoice.status === 'cancelled')
       throw fail('Payments cannot be recorded on a cancelled invoice.');
+    if (invoice.status === 'draft')
+      throw fail('Finalize the draft invoice before recording a payment.', 400);
     if (transaction_id) {
       const duplicate = await c.query(
         'SELECT id FROM payments WHERE transaction_id=$1 FOR UPDATE',
@@ -44,15 +47,38 @@ export async function recordPayment({
          SET paid_amount = ROUND(paid_amount + $1::numeric, 2),
              balance_amount = ROUND(balance_amount - $1::numeric, 2),
              status = CASE
-               WHEN balance_amount - $1::numeric = 0 THEN 'paid'
+               WHEN balance_amount - $1::numeric <= 0 THEN 'paid'
+               WHEN due_date IS NOT NULL AND due_date < CURRENT_DATE THEN 'overdue'
                WHEN paid_amount + $1::numeric > 0 THEN 'partial'
                ELSE 'unpaid'
-             END
+             END,
+             updated_at = CURRENT_TIMESTAMP
          WHERE id = $2
          RETURNING *`,
         [amount, invoice_id]
       )
     ).rows[0];
+    try {
+      await c.query(
+        `INSERT INTO invoice_audit_logs (
+           invoice_id, action, performed_by, old_total, new_total, details
+         ) VALUES ($1, 'payment_recorded', $2, $3, $3, $4::jsonb)`,
+        [
+          invoice_id,
+          performed_by,
+          invoice.total_amount,
+          JSON.stringify({
+            payment_id: p.id,
+            amount: Number(amount),
+            payment_method,
+            new_balance: Number(updated.balance_amount),
+            new_status: updated.status,
+          }),
+        ]
+      );
+    } catch {
+      // Ignore if audit log table migration hasn't run yet
+    }
     await c.query('COMMIT');
     return { payment: p, invoice: updated };
   } catch (e) {

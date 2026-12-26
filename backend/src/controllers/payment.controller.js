@@ -21,7 +21,10 @@ export async function record(req, res, next) {
       );
     if (b.payment_method === 'upi' && !b.transaction_id)
       return sendError(res, 'UPI payments require transaction_id.', 400);
-    const result = await p.recordPayment(b);
+    const result = await p.recordPayment({
+      ...b,
+      performed_by: req.user?.id || null,
+    });
     getFarmerPhoneByInvoiceId(b.invoice_id)
       .then((info) => {
         if (!info?.phone) return;
