@@ -35,11 +35,8 @@ export async function getById(req, res, next) {
     if (!farmer) {
       return sendError(res, 'Farmer not found.', 404);
     }
-    if (
-      req.user?.role === 'farmer' &&
-      Number(farmer.user_id) !== Number(req.user.id)
-    ) {
-      return sendError(res, 'Access denied. You can only view your own farmer profile.', 403);
+    if (req.user.role === 'farmer' && farmer.user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only view your own profile.', 403);
     }
     return sendSuccess(res, 'Farmer fetched successfully', farmer);
   } catch (err) {
@@ -49,18 +46,16 @@ export async function getById(req, res, next) {
 
 export async function update(req, res, next) {
   try {
-    const { village_id, address, land_area, status } = req.body;
-    const farmer = await updateFarmer(req.params.id, {
-      village_id,
-      address,
-      land_area,
-      status,
-    });
-
-    if (!farmer) {
+    const existing = await getFarmerById(req.params.id);
+    if (!existing) {
       return sendError(res, 'Farmer not found.', 404);
     }
+    if (req.user.role === 'farmer' && existing.user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only edit your own profile.', 403);
+    }
 
+    const { village_id, address } = req.body;
+    const farmer = await updateFarmer(req.params.id, { village_id, address });
     return sendSuccess(res, 'Farmer updated successfully', farmer);
   } catch (err) {
     next(err);
@@ -73,11 +68,8 @@ export async function bookings(req, res, next) {
     if (!data) {
       return sendError(res, 'Farmer not found.', 404);
     }
-    if (
-      req.user?.role === 'farmer' &&
-      Number(data.farmer.user_id) !== Number(req.user.id)
-    ) {
-      return sendError(res, 'Access denied. You can only view your own booking history.', 403);
+    if (req.user.role === 'farmer' && data.farmer.user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only view your own bookings.', 403);
     }
     return sendSuccess(res, 'Farmer booking history fetched successfully', data);
   } catch (err) {
