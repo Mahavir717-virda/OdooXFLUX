@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Mail, MapPin, Phone, Sprout } from 'lucide-react';
+import { Mail, MapPin, Phone } from 'lucide-react';
+import dhartiLogo from '../assets/dharti-logo.png';
 
 export default function Footer() {
   return (
@@ -8,8 +9,15 @@ export default function Footer() {
         <div className="pub-footer-grid">
           <div>
             <Link to="/" className="pub-brand" style={{ color: '#ffffff', marginBottom: 12 }}>
-              <span className="pub-brand-badge" style={{ backgroundColor: '#74c69d', color: '#113420' }}>
-                <Sprout size={20} />
+              <span
+                className="pub-brand-badge"
+                style={{ backgroundColor: '#ffffff', padding: 3, overflow: 'hidden' }}
+              >
+                <img
+                  src={dhartiLogo}
+                  alt="Dharti Agri Rentals"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
               </span>
               <span>Dharti Agri Rentals</span>
             </Link>

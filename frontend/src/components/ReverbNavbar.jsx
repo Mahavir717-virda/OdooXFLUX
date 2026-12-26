@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { ChevronDown, LayoutDashboard, LogOut, Menu, Sprout, X } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, LogOut, Menu, X } from 'lucide-react';
+import dhartiLogo from '../assets/dharti-logo.png';
 import { DASHBOARD_NAVIGATION } from '../config/navigationMenu';
 import { canAccessRoute } from '../config/roles';
 import { useAuth } from '../context/AuthContext';
@@ -158,8 +159,16 @@ export default function ReverbNavbar() {
             aria-label="Dharti Agri dashboard"
             onMouseEnter={() => setMenuOpen(null)}
           >
-            <span className="reverb-logo-tile" aria-hidden="true">
-              <Sprout size={19} strokeWidth={2.2} />
+            <span
+              className="reverb-logo-tile"
+              aria-hidden="true"
+              style={{ background: '#ffffff', padding: 2, overflow: 'hidden' }}
+            >
+              <img
+                src={dhartiLogo}
+                alt="Dharti Agri Rentals"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
             </span>
             <span>Dharti Agri Rentals</span>
           </Link>

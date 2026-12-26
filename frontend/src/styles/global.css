@@ -27,40 +27,40 @@
   --color-border: #e8e6df;
   --color-border-strong: #d9d6cb;
 
-  /* Typography Colors */
-  --color-text: #1c2b22;
-  --color-text-secondary: #4f6056;
-  --color-text-muted: #708076;
+  /* Typography Colors — Warm Editorial Ink */
+  --color-text: #1f2420;
+  --color-text-secondary: #5c635b;
+  --color-text-muted: #888f84;
 
-  /* Semantic / Status Colors */
-  --color-success-bg: #e8f5ee;
-  --color-success-text: #18623a;
-  --color-success-border: #b7dfc8;
+  /* Semantic / Status Colors — Refined, Low-Saturation */
+  --color-success-bg: #eef7f1;
+  --color-success-text: #1d633d;
+  --color-success-border: #d2e7d9;
 
-  --color-warning-bg: #fef6e4;
-  --color-warning-text: #946200;
-  --color-warning-border: #f3d999;
+  --color-warning-bg: #fcf6e8;
+  --color-warning-text: #8c5c07;
+  --color-warning-border: #f0dfb7;
 
-  --color-danger-bg: #fdecec;
-  --color-danger-text: #a52828;
-  --color-danger-border: #f3c1c1;
+  --color-danger-bg: #fdf1f1;
+  --color-danger-text: #9e2a2b;
+  --color-danger-border: #f1cece;
 
-  --color-info-bg: #e8f2fc;
-  --color-info-text: #1d5a96;
-  --color-info-border: #b9d7f5;
+  --color-info-bg: #eff5fb;
+  --color-info-text: #1f5a8f;
+  --color-info-border: #d0e1f2;
 
-  --color-neutral-bg: #eef1ef;
-  --color-neutral-text: #4c5a51;
-  --color-neutral-border: #d2dad4;
+  --color-neutral-bg: #f3f2ed;
+  --color-neutral-text: #555a53;
+  --color-neutral-border: #e1dfd6;
 
   /* Layout */
   --sidebar-width: 252px;
   --topbar-height: 64px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --shadow-sm: 0 2px 6px rgba(45, 52, 42, 0.045);
-  --shadow-md: 0 6px 18px rgba(45, 52, 42, 0.07);
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(28, 35, 29, 0.03), 0 8px 24px -14px rgba(28, 35, 29, 0.09);
+  --shadow-md: 0 4px 14px rgba(28, 35, 29, 0.07), 0 12px 32px -12px rgba(28, 35, 29, 0.08);
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
@@ -424,27 +424,30 @@ p {
 .page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  padding: 6px 2px 2px;
 }
 
 .page-header-text h2 {
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 24px;
+  font-weight: 680;
+  letter-spacing: -0.028em;
+  line-height: 1.2;
   color: var(--color-text);
 }
 
 .page-header-text p {
   font-size: 13.5px;
   color: var(--color-text-secondary);
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .page-actions {
@@ -475,6 +478,7 @@ p {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
 .card-header {
@@ -482,8 +486,8 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--color-border);
+  padding: 14px 20px;
+  border-bottom: 1px solid #efede7;
   flex-wrap: wrap;
 }
 
@@ -574,14 +578,16 @@ p {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 8px 14px;
-  font-size: 13.5px;
-  font-weight: 500;
-  border-radius: var(--radius-sm);
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  border-radius: 9px;
   border: 1px solid transparent;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btn:disabled {
@@ -590,18 +596,22 @@ p {
 }
 
 .btn-sm {
-  padding: 6px 10px;
+  height: 30px;
+  padding: 0 10px;
   font-size: 12.5px;
+  border-radius: 7px;
 }
 
 .btn-lg {
-  padding: 10px 18px;
-  font-size: 14.5px;
+  height: 42px;
+  padding: 0 18px;
+  font-size: 14px;
 }
 
 .btn-primary {
   background-color: var(--color-primary);
   color: #ffffff;
+  box-shadow: 0 1px 2px rgba(20, 61, 38, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -749,24 +759,57 @@ p {
 .filter-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .filter-bar .form-input,
 .filter-bar .form-select {
   width: auto;
-  min-width: 180px;
+  height: 36px;
+  min-width: 156px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #e4e1d8;
+  background-color: #faf9f5;
+  font-size: 13px;
+  color: var(--color-text);
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.filter-bar .form-select {
+  padding-right: 32px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236f756b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
+}
+
+.filter-bar .form-input:hover,
+.filter-bar .form-select:hover {
+  border-color: #cfccc0;
+}
+
+.filter-bar .form-input:focus,
+.filter-bar .form-select:focus {
+  background-color: #ffffff;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(31, 111, 67, 0.1);
 }
 
 .filter-search {
   flex: 1;
   min-width: 220px;
-  max-width: 340px;
+  max-width: 360px;
+}
+
+.filter-search .form-input {
+  width: 100%;
 }
 
 /* ==========================================================================
-   Tables
+   Tables — Clean Editorial Design
    ========================================================================== */
 
 .table-wrapper {
@@ -779,37 +822,58 @@ p {
   border-collapse: collapse;
   font-size: 13.5px;
   text-align: left;
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table th {
-  background-color: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
+  background-color: #faf9f5;
+  color: #6e746a;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 11px 16px;
-  border-bottom: 1px solid var(--color-border);
+  letter-spacing: 0.06em;
+  padding: 10px 20px;
+  border-bottom: 1px solid #e8e5dc;
   white-space: nowrap;
 }
 
 .data-table td {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--color-border);
+  padding: 13px 20px;
+  border-bottom: 1px solid #f0eee8;
   color: var(--color-text);
   vertical-align: middle;
+  transition: background-color 0.12s ease;
 }
 
 .data-table tbody tr:last-child td {
   border-bottom: none;
 }
 
-.data-table tbody tr:hover {
-  background-color: #f9fbf9;
+.data-table tbody tr:hover td {
+  background-color: #faf9f4;
+}
+
+.cell-muted {
+  color: #b4b2a8;
+  font-weight: 400;
+}
+
+.table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 20px;
+  background-color: #faf9f5;
+  border-top: 1px solid #efede7;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================
-   Status Badges
+   Status Badges — Subtle Modern Pills
    ========================================================================== */
 
 .status-badge {
@@ -818,17 +882,20 @@ p {
   gap: 6px;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 560;
+  letter-spacing: 0.01em;
   border: 1px solid transparent;
   white-space: nowrap;
+  line-height: 1.4;
 }
 
 .status-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background-color: currentColor;
+  flex-shrink: 0;
 }
 
 .status-success {
@@ -1250,21 +1317,20 @@ p {
 .icon-btn {
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-surface);
-  color: var(--color-text-secondary);
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: #6f756b;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .icon-btn:hover {
-  background-color: var(--color-primary-light);
-  color: var(--color-primary);
-  border-color: var(--color-primary-border);
+  background-color: #f0eee7;
+  color: var(--color-text);
 }
 
 .role-pill {

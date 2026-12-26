@@ -2,22 +2,18 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
-  MapPin,
-  Tractor,
-  UserCog,
   ClipboardList,
   CalendarDays,
   Timer,
   Wrench,
-  Hammer,
   Fuel,
   FileText,
   CreditCard,
   BarChart3,
   Settings,
-  Sprout,
   X,
 } from 'lucide-react';
+import dhartiLogo from '../assets/dharti-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { canAccessRoute, ROLES } from '../config/roles';
 
@@ -29,12 +25,9 @@ const NAVIGATION_GROUPS = [
     ],
   },
   {
-    label: 'Directory & Fleet',
+    label: 'Directory',
     items: [
       { label: 'Farmers', path: '/farmers', icon: Users },
-      { label: 'Villages', path: '/villages', icon: MapPin },
-      { label: 'Equipment', path: '/equipment', icon: Tractor },
-      { label: 'Operators', path: '/operators', icon: UserCog },
     ],
   },
   {
@@ -58,7 +51,6 @@ const NAVIGATION_GROUPS = [
           [ROLES.FARMER]: 'Work Confirmations',
         },
       },
-      { label: 'Tool Rentals', path: '/tool-rentals', icon: Hammer },
       { label: 'Maintenance', path: '/maintenance', icon: Wrench },
       { label: 'Fuel Records', path: '/fuel-records', icon: Fuel },
     ],
@@ -92,8 +84,16 @@ export default function Sidebar({ isOpen, onClose }) {
       <aside className={`sidebar ${isOpen ? 'open' : ''}`} aria-label="Main navigation">
         <div className="sidebar-header">
           <div className="sidebar-brand">
-            <div className="sidebar-brand-icon" aria-hidden="true">
-              <Sprout size={20} />
+            <div
+              className="sidebar-brand-icon"
+              aria-hidden="true"
+              style={{ background: '#ffffff', padding: 2, overflow: 'hidden' }}
+            >
+              <img
+                src={dhartiLogo}
+                alt="Dharti Agri Rentals"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
             </div>
             <div className="sidebar-brand-text">
               <span className="sidebar-brand-name">Dharti Agri</span>

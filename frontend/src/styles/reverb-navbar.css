@@ -1,5 +1,6 @@
 .reverb-dashboard-page {
   position: relative;
+  isolation: isolate;
   min-height: 100vh;
   padding: 24px 24px 48px;
   background: #f8f7f2;
@@ -21,14 +22,13 @@
   opacity: 0.34;
   mix-blend-mode: multiply;
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
   -webkit-mask-image: linear-gradient(to bottom, black 60%, transparent 100%);
   mask-image: linear-gradient(to bottom, black 60%, transparent 100%);
 }
 
 .reverb-dashboard-page .app-content {
   position: relative;
-  z-index: 1;
 }
 
 .reverb-dashboard-page *,

@@ -229,7 +229,18 @@ export async function completeWork(bookingId, userId) {
       [bookingId]
     );
     await c.query(
-      'UPDATE equipment SET meter_reading=GREATEST(meter_reading,$1),status=CASE WHEN status=\'maintenance\' THEN status ELSE \'available\' END WHERE id=$2',
+      `UPDATE equipment
+       SET meter_reading = GREATEST(meter_reading, $1),
+           status = CASE
+             WHEN status = 'maintenance' THEN status
+             WHEN EXISTS (
+               SELECT 1 FROM booking_assignments
+               WHERE equipment_id = $2
+                 AND status IN ('assigned', 'en_route', 'in_progress')
+             ) THEN 'booked'
+             ELSE 'available'
+           END
+       WHERE id = $2`,
       [w.rows[0].end_meter, a.equipment_id]
     );
 

@@ -5,12 +5,8 @@ import {
   CreditCard,
   FileText,
   Fuel,
-  Hammer,
-  MapPin,
   Settings,
   Timer,
-  Tractor,
-  UserCog,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -18,32 +14,14 @@ import { ROLES } from './roles';
 
 export const DASHBOARD_NAVIGATION = [
   {
-    id: 'directory-fleet',
-    label: 'Directory & Fleet',
+    id: 'directory',
+    label: 'Directory',
     items: [
       {
         title: 'Farmers',
-        description: 'Manage registered farmers and their land details.',
+        description: 'Manage registered farmers, villages, and land details.',
         icon: Users,
         href: '/farmers',
-      },
-      {
-        title: 'Villages',
-        description: 'Manage service villages, zones, and coverage.',
-        icon: MapPin,
-        href: '/villages',
-      },
-      {
-        title: 'Equipment',
-        description: 'Manage tractors and agricultural machinery.',
-        icon: Tractor,
-        href: '/equipment',
-      },
-      {
-        title: 'Operators',
-        description: 'Manage machine operators and availability.',
-        icon: UserCog,
-        href: '/operators',
       },
     ],
   },
@@ -75,12 +53,6 @@ export const DASHBOARD_NAVIGATION = [
         roleLabels: {
           [ROLES.FARMER]: 'Work Confirmations',
         },
-      },
-      {
-        title: 'Tool Rentals',
-        description: 'Manage implements, attachments, and hand tools.',
-        icon: Hammer,
-        href: '/tool-rentals',
       },
       {
         title: 'Maintenance',

@@ -60,6 +60,7 @@ export const farmersApi = {
         return unwrapData(
           await api.put(`${endpoints.farmers}/${createdRow.id}`, {
             village_id: payload.village_id ? Number(payload.village_id) : null,
+            village_name: payload.village_name || undefined,
             address: payload.address || null,
             land_area:
               payload.land_area !== undefined && payload.land_area !== ''
@@ -77,6 +78,7 @@ export const farmersApi = {
       await api.post(endpoints.farmers, {
         user_id: Number(userId),
         village_id: payload.village_id ? Number(payload.village_id) : null,
+        village_name: payload.village_name || undefined,
         address: payload.address || null,
         land_area:
           payload.land_area !== undefined && payload.land_area !== ''
@@ -105,6 +107,7 @@ export const farmersApi = {
         phone: payload.phone !== undefined ? String(payload.phone).trim() : undefined,
         email: payload.email !== undefined ? String(payload.email).trim() : undefined,
         village_id: payload.village_id ? Number(payload.village_id) : null,
+        village_name: payload.village_name || undefined,
         address: payload.address || null,
         land_area:
           payload.land_area !== undefined && payload.land_area !== ''
