@@ -68,8 +68,9 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status || null;
     const isAuthRoute = error.config?.url?.includes('/auth/login');
+    const isMockToken = tokenStorage.get() === 'mock-demo-token';
 
-    if (status === 401 && !isAuthRoute && unauthorizedHandler) {
+    if (status === 401 && !isAuthRoute && !isMockToken && unauthorizedHandler) {
       unauthorizedHandler();
     }
 

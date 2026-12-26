@@ -170,7 +170,7 @@ export async function confirm(req, res, next) {
       return sendError(res, 'Access denied. Operators cannot confirm work.', 403);
     }
     if (!(await checkWorkAccess(req, res, req.params.bookingId))) return;
-    const d = await work.confirmWork(req.params.bookingId);
+    const d = await work.confirmWork(req.params.bookingId, req.user.id);
     return d
       ? sendSuccess(res, 'Completed work confirmed successfully', d)
       : sendError(res, 'Completed work log not found.', 404);
