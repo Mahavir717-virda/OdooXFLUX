@@ -1,39 +1,47 @@
 import pool from '../config/db.js';
 
-export async function createFarmer({ user_id, village_id, address, land_area, status }) {
-  try {
-    const result = await pool.query(
-      `INSERT INTO farmers (user_id, village_id, address, land_area, status)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING *`,
-      [
-        user_id,
-        village_id || null,
-        address || null,
-        land_area ?? null,
-        status ? String(status).toLowerCase() : 'active',
-      ]
-    );
-    return result.rows[0];
-  } catch (err) {
-    if (err.code === '23505') {
-      const error = new Error('A farmer profile already exists for this user.');
-      error.statusCode = 409;
-      throw error;
-    }
-    throw err;
-  }
+export async function createFarmer({
+  user_id,
+  village_id,
+  address,
+  land_area,
+  status,
+  whatsapp_opt_in,
+  preferred_language,
+}) {
+  const optIn = whatsapp_opt_in === true;
+  const lang = preferred_language === 'en' ? 'en' : 'hi';
+  const result = await pool.query(
+    `INSERT INTO farmers (user_id, village_id, address, land_area, status, whatsapp_opt_in, whatsapp_opt_in_at, preferred_language)
+     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 THEN CURRENT_TIMESTAMP ELSE NULL END, $7)
+     RETURNING *`,
+    [
+      user_id,
+      village_id || null,
+      address || null,
+      land_area ?? null,
+      status ? String(status).toLowerCase() : 'active',
+      optIn,
+      lang,
+    ]
+  );
+  return result.rows[0];
 }
 
-export async function getAllFarmers() {
+export async function getAllFarmers(user) {
+  const isFarmer = user?.role === 'farmer';
   const result = await pool.query(
     `SELECT f.id, f.user_id, u.name, u.email, u.phone,
             f.village_id, v.name AS village_name, v.district,
-            f.address, f.land_area, f.status, f.created_at
+            f.address, f.land_area, f.status,
+            f.whatsapp_opt_in, f.whatsapp_opt_in_at, f.preferred_language,
+            f.created_at
      FROM farmers f
      JOIN users u ON u.id = f.user_id
      LEFT JOIN villages v ON v.id = f.village_id
-     ORDER BY f.id ASC`
+     ${isFarmer ? 'WHERE f.user_id = $1' : ''}
+     ORDER BY f.id ASC`,
+    isFarmer ? [user.id] : []
   );
   return result.rows;
 }
@@ -42,7 +50,9 @@ export async function getFarmerById(id) {
   const result = await pool.query(
     `SELECT f.id, f.user_id, u.name, u.email, u.phone,
             f.village_id, v.name AS village_name, v.district,
-            f.address, f.land_area, f.status, f.created_at
+            f.address, f.land_area, f.status,
+            f.whatsapp_opt_in, f.whatsapp_opt_in_at, f.preferred_language,
+            f.created_at
      FROM farmers f
      JOIN users u ON u.id = f.user_id
      LEFT JOIN villages v ON v.id = f.village_id
@@ -52,22 +62,53 @@ export async function getFarmerById(id) {
   return result.rows[0] || null;
 }
 
-export async function updateFarmer(id, { village_id, address, land_area, status }) {
+export async function updateFarmer(
+  id,
+  { village_id, address, land_area, status, whatsapp_opt_in, preferred_language }
+) {
+  const hasOptIn = typeof whatsapp_opt_in === 'boolean';
+  const lang = preferred_language === 'en' ? 'en' : preferred_language === 'hi' ? 'hi' : null;
   const result = await pool.query(
     `UPDATE farmers
      SET village_id = COALESCE($1, village_id),
          address = COALESCE($2, address),
          land_area = COALESCE($3, land_area),
-         status = COALESCE($4, status)
-     WHERE id = $5
+         status = COALESCE($4, status),
+         whatsapp_opt_in = COALESCE($5::boolean, whatsapp_opt_in),
+         whatsapp_opt_in_at = CASE
+           WHEN $5::boolean IS TRUE AND whatsapp_opt_in = FALSE THEN CURRENT_TIMESTAMP
+           WHEN $5::boolean IS FALSE THEN NULL
+           ELSE whatsapp_opt_in_at
+         END,
+         preferred_language = COALESCE($6, preferred_language)
+     WHERE id = $7
      RETURNING *`,
     [
       village_id || null,
       address ?? null,
       land_area ?? null,
       status ? String(status).toLowerCase() : null,
+      hasOptIn ? whatsapp_opt_in : null,
+      lang,
       id,
     ]
+  );
+  return result.rows[0] || null;
+}
+
+export async function updateFarmerWhatsappConsent(
+  id,
+  { whatsapp_opt_in, preferred_language }
+) {
+  const lang = preferred_language === 'en' ? 'en' : preferred_language === 'hi' ? 'hi' : null;
+  const result = await pool.query(
+    `UPDATE farmers
+     SET whatsapp_opt_in = $1,
+         whatsapp_opt_in_at = CASE WHEN $1 THEN COALESCE(whatsapp_opt_in_at, CURRENT_TIMESTAMP) ELSE NULL END,
+         preferred_language = COALESCE($2, preferred_language)
+     WHERE id = $3
+     RETURNING id, user_id, whatsapp_opt_in, whatsapp_opt_in_at, preferred_language`,
+    [Boolean(whatsapp_opt_in), lang, id]
   );
   return result.rows[0] || null;
 }

@@ -243,6 +243,14 @@ export default function Maintenance() {
 
   const columns = [
     {
+      key: 'service_date',
+      label: 'Date',
+      render: (row) =>
+        row.service_date || row.maintenance_date
+          ? String(row.service_date || row.maintenance_date).slice(0, 10)
+          : '—',
+    },
+    {
       key: 'equipment',
       label: 'Equipment',
       render: (row) => row.equipment_name || row.equipment?.name || '—',
@@ -253,23 +261,28 @@ export default function Maintenance() {
       render: (row) => formatLabel(row.service_type || row.maintenance_type),
     },
     {
+      key: 'description',
+      label: 'Details',
+      render: (row) => row.description || '—',
+    },
+    {
       key: 'engine_hour_reading',
       label: 'Engine Hours',
       render: (row) =>
-        row.engine_hour_reading !== undefined ? `${row.engine_hour_reading} hrs` : '—',
+        row.engine_hour_reading != null ? `${row.engine_hour_reading} hrs` : '—',
     },
     {
       key: 'next_service_threshold',
       label: 'Next Service',
       render: (row) =>
-        row.next_service_threshold !== undefined
+        row.next_service_threshold != null
           ? `${row.next_service_threshold} hrs`
           : '—',
     },
     {
       key: 'cost',
       label: 'Cost',
-      render: (row) => (row.cost !== undefined ? `₹${row.cost}` : '—'),
+      render: (row) => (row.cost != null ? `₹${row.cost}` : '—'),
     },
     {
       key: 'status',
@@ -281,6 +294,23 @@ export default function Maintenance() {
       label: 'Actions',
       render: (row) => (
         <div className="row-actions">
+          {String(row.status || '').toLowerCase() !== 'completed' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                try {
+                  await maintenanceApi.update(getId(row), { status: 'completed' });
+                  setSuccess('Maintenance marked completed.');
+                  await loadData();
+                } catch (err) {
+                  setError(err?.message || 'Failed to update status.');
+                }
+              }}
+            >
+              Complete
+            </Button>
+          )}
           <Button
             variant="secondary"
             size="sm"
@@ -288,12 +318,10 @@ export default function Maintenance() {
               setPartModalRow(row);
               setPartForm({ spare_part_id: '', quantity_used: '1' });
               setPartError('');
-              if (partsList.length === 0) {
-                try {
-                  setPartsList(await sparePartsApi.list());
-                } catch {
-                  // Ignore; user can refresh
-                }
+              try {
+                setPartsList(await sparePartsApi.list());
+              } catch (err) {
+                setPartError(err?.message || 'Failed to load spare parts.');
               }
             }}
           >
@@ -303,6 +331,43 @@ export default function Maintenance() {
             History
           </Button>
         </div>
+      ),
+    },
+  ];
+
+  const upcomingColumns = [
+    {
+      key: 'equipment_name',
+      label: 'Equipment',
+      render: (row) => row.equipment_name || '—',
+    },
+    {
+      key: 'meter_reading',
+      label: 'Current Meter',
+      render: (row) => (row.meter_reading != null ? `${row.meter_reading} hrs` : '—'),
+    },
+    {
+      key: 'next_service_hours',
+      label: 'Next Service At',
+      render: (row) =>
+        row.next_service_hours != null ? `${row.next_service_hours} hrs` : '—',
+    },
+    {
+      key: 'hours_until_service',
+      label: 'Remaining',
+      render: (row) =>
+        row.hours_until_service != null
+          ? `${Number(row.hours_until_service).toFixed(1)} hrs`
+          : '—',
+    },
+    {
+      key: 'is_due',
+      label: 'Due Status',
+      render: (row) => (
+        <StatusBadge
+          status={row.is_due ? 'Service Due' : 'Upcoming'}
+          variant={row.is_due ? 'danger' : 'warning'}
+        />
       ),
     },
   ];
@@ -426,6 +491,23 @@ export default function Maintenance() {
               emptyIcon={Wrench}
               emptyTitle="No maintenance records"
               emptyDescription="Add preventive maintenance or report a breakdown to begin tracking."
+            />
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h3 className="card-title">Upcoming Services</h3>
+                <p className="card-subtitle">Calculated from DB meter readings and service thresholds</p>
+              </div>
+            </div>
+            <DataTable
+              columns={upcomingColumns}
+              rows={alerts.upcoming_services}
+              loading={loading}
+              emptyIcon={History}
+              emptyTitle="No upcoming services"
+              emptyDescription="Completed records with a next service threshold appear here."
             />
           </section>
 
@@ -618,6 +700,24 @@ export default function Maintenance() {
           {partError && (
             <div style={{ marginBottom: 14 }}>
               <ErrorBanner message={partError} onClose={() => setPartError('')} />
+            </div>
+          )}
+          {partsList.length === 0 && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message="No spare parts found in inventory. Add spare parts in the Spare Parts tab first." />
+              <div style={{ marginTop: 8 }}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setPartModalRow(null);
+                    setActiveTab('spare-parts');
+                  }}
+                >
+                  Go to Spare Parts Tab
+                </Button>
+              </div>
             </div>
           )}
           <div className="form-grid">

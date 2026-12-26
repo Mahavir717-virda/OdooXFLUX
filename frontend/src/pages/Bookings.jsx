@@ -107,7 +107,7 @@ export default function Bookings() {
     } finally {
       setLoading(false);
     }
-  }, [canManageBookings]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -135,7 +135,7 @@ export default function Bookings() {
     return () => {
       active = false;
     };
-  }, [canManageBookings]);
+  }, []);
 
   const filteredBookings = useMemo(() => {
     const query = search.trim().toLowerCase();

@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { notifyFarmerEvent } from './whatsapp.service.js';
 
 const ACTIVE_ASSIGNMENTS = "('assigned', 'en_route', 'in_progress')";
 
@@ -208,8 +209,51 @@ export async function createAssignment({
     await client.query("UPDATE bookings SET status = 'assigned' WHERE id = $1", [
       booking_id,
     ]);
+    await client.query(
+      "UPDATE equipment SET status = 'booked' WHERE id = $1 AND status = 'available'",
+      [equipment_id]
+    );
     await client.query('COMMIT');
-    return result.rows[0];
+
+    const assignment = result.rows[0];
+    // Event B: Notify farmer of machine & operator assignment (non-blocking).
+    try {
+      const meta = (
+        await pool.query(
+          `SELECT u.name AS farmer_name, u.phone,
+                  ou.name AS operator_name
+           FROM bookings b
+           JOIN farmers f ON f.id = b.farmer_id
+           JOIN users u ON u.id = f.user_id
+           LEFT JOIN operators o ON o.id = $2
+           LEFT JOIN users ou ON ou.id = o.user_id
+           WHERE b.id = $1`,
+          [booking_id, operator_id || null]
+        )
+      ).rows[0];
+      const d = booking.requested_date instanceof Date
+        ? `${booking.requested_date.getFullYear()}-${String(booking.requested_date.getMonth() + 1).padStart(2, '0')}-${String(booking.requested_date.getDate()).padStart(2, '0')}`
+        : String(booking.requested_date || '').slice(0, 10);
+      const arrival = start_time ? String(start_time).replace('T', ' ').slice(0, 16) : null;
+      await notifyFarmerEvent({
+        eventType: 'equipment_assignment',
+        farmerId: booking.farmer_id,
+        bookingId: booking.id,
+        idempotencyKey: `equipment_assignment:assignment:${assignment.id}`,
+        data: {
+          farmer_name: meta?.farmer_name,
+          phone: meta?.phone,
+          equipment_name: equipment.name,
+          operator_name: meta?.operator_name,
+          booking_date: d,
+          expected_arrival_time: arrival,
+        },
+      });
+    } catch (notifErr) {
+      console.error('[WhatsApp] Assignment notification skipped:', notifErr?.message);
+    }
+
+    return assignment;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

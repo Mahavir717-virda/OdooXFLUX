@@ -19,6 +19,8 @@ const EMPTY_FORM = {
   land_area: '',
   address: '',
   status: 'Active',
+  whatsapp_opt_in: false,
+  preferred_language: 'hi',
 };
 
 function getFarmerId(row) {
@@ -135,6 +137,8 @@ export default function Farmers() {
       land_area: farmer.land_area ?? farmer.landArea ?? '',
       address: farmer.address || '',
       status: farmer.status || 'Active',
+      whatsapp_opt_in: Boolean(farmer.whatsapp_opt_in),
+      preferred_language: farmer.preferred_language === 'en' ? 'en' : 'hi',
     });
     setFieldErrors({});
     setFormError('');
@@ -201,6 +205,8 @@ export default function Farmers() {
       land_area: form.land_area === '' ? undefined : Number(form.land_area),
       address: form.address.trim() || undefined,
       status: form.status,
+      whatsapp_opt_in: Boolean(form.whatsapp_opt_in),
+      preferred_language: form.preferred_language === 'en' ? 'en' : 'hi',
     };
 
     try {
@@ -247,6 +253,16 @@ export default function Farmers() {
       key: 'status',
       label: 'Status',
       render: (row) => <StatusBadge status={row.status || 'Active'} />,
+    },
+    {
+      key: 'whatsapp_opt_in',
+      label: 'WhatsApp',
+      render: (row) => (
+        <StatusBadge
+          status={row.whatsapp_opt_in ? `Opted In (${String(row.preferred_language || 'hi').toUpperCase()})` : 'Opted Out'}
+          variant={row.whatsapp_opt_in ? 'success' : 'neutral'}
+        />
+      ),
     },
     {
       key: 'actions',
@@ -461,6 +477,32 @@ export default function Farmers() {
               disabled={submitting}
             />
             <InputField
+              label="WhatsApp Language"
+              name="preferred_language"
+              as="select"
+              options={[
+                { value: 'hi', label: 'Hindi (हिन्दी)' },
+                { value: 'en', label: 'English' },
+              ]}
+              value={form.preferred_language}
+              onChange={handleFieldChange}
+              disabled={submitting}
+            />
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  name="whatsapp_opt_in"
+                  checked={Boolean(form.whatsapp_opt_in)}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, whatsapp_opt_in: e.target.checked }))
+                  }
+                  disabled={submitting}
+                />
+                <span>Farmer has opted in to receive WhatsApp notifications</span>
+              </label>
+            </div>
+            <InputField
               label="Address / Landmark"
               name="address"
               as="textarea"
@@ -534,6 +576,15 @@ export default function Farmers() {
               <span className="detail-label">Land Area</span>
               <span className="detail-value">
                 {viewingFarmer.land_area ?? viewingFarmer.landArea ?? '—'} acres
+              </span>
+            </div>
+            <div className="detail-item">
+              <span className="detail-label">WhatsApp Consent</span>
+              <span className="detail-value">
+                <StatusBadge
+                  status={viewingFarmer.whatsapp_opt_in ? `Opted In (${String(viewingFarmer.preferred_language || 'hi').toUpperCase()})` : 'Opted Out'}
+                  variant={viewingFarmer.whatsapp_opt_in ? 'success' : 'neutral'}
+                />
               </span>
             </div>
             <div className="detail-item detail-item-full">

@@ -143,6 +143,7 @@ export const endpoints = {
   wages: '/payments/wages',
   subsidies: '/payments/subsidies',
   reports: '/reports',
+  notifications: '/notifications',
   settings: '/settings',
 };
 

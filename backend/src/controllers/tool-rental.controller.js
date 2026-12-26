@@ -56,10 +56,14 @@ export async function returned(req, res, next) {
 
 export async function list(req, res, next) {
   try {
+    const query = { ...req.query };
+    if (req.user?.role === 'farmer') {
+      query.farmer_user_id = req.user.id;
+    }
     return sendSuccess(
       res,
       'Tool rentals fetched successfully',
-      await tools.listRentals(req.query)
+      await tools.listRentals(query)
     );
   } catch (e) {
     next(e);

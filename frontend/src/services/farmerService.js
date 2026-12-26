@@ -66,6 +66,8 @@ export const farmersApi = {
                 ? Number(payload.land_area)
                 : null,
             status: payload.status ? String(payload.status).toLowerCase() : 'active',
+            whatsapp_opt_in: payload.whatsapp_opt_in === true,
+            preferred_language: payload.preferred_language === 'en' ? 'en' : 'hi',
           })
         );
       }
@@ -81,6 +83,8 @@ export const farmersApi = {
             ? Number(payload.land_area)
             : null,
         status: payload.status ? String(payload.status).toLowerCase() : 'active',
+        whatsapp_opt_in: payload.whatsapp_opt_in === true,
+        preferred_language: payload.preferred_language === 'en' ? 'en' : 'hi',
       })
     );
   },
@@ -104,6 +108,20 @@ export const farmersApi = {
             ? Number(payload.land_area)
             : null,
         status: payload.status ? String(payload.status).toLowerCase() : undefined,
+        whatsapp_opt_in:
+          typeof payload.whatsapp_opt_in === 'boolean'
+            ? payload.whatsapp_opt_in
+            : undefined,
+        preferred_language: payload.preferred_language || undefined,
+      })
+    );
+  },
+
+  updateWhatsappConsent: async (id, { whatsapp_opt_in, preferred_language }) => {
+    return unwrapData(
+      await api.patch(`${endpoints.farmers}/${id}/whatsapp-consent`, {
+        whatsapp_opt_in: Boolean(whatsapp_opt_in),
+        preferred_language: preferred_language === 'en' ? 'en' : 'hi',
       })
     );
   },

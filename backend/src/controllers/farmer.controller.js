@@ -3,17 +3,34 @@ import {
   getAllFarmers,
   getFarmerById,
   updateFarmer,
+  updateFarmerWhatsappConsent,
   getFarmerBookings,
 } from '../services/farmer.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 
 export async function create(req, res, next) {
   try {
-    const { user_id, village_id, address, land_area, status } = req.body;
+    const {
+      user_id,
+      village_id,
+      address,
+      land_area,
+      status,
+      whatsapp_opt_in,
+      preferred_language,
+    } = req.body;
     if (!user_id) {
       return sendError(res, 'user_id is required.', 400);
     }
-    const farmer = await createFarmer({ user_id, village_id, address, land_area, status });
+    const farmer = await createFarmer({
+      user_id,
+      village_id,
+      address,
+      land_area,
+      status,
+      whatsapp_opt_in,
+      preferred_language,
+    });
     return sendSuccess(res, 'Farmer created successfully', farmer, 201);
   } catch (err) {
     next(err);
@@ -22,7 +39,7 @@ export async function create(req, res, next) {
 
 export async function list(req, res, next) {
   try {
-    const farmers = await getAllFarmers();
+    const farmers = await getAllFarmers(req.user);
     if (req.user?.role === 'farmer') {
       return sendSuccess(
         res,
@@ -61,9 +78,51 @@ export async function update(req, res, next) {
       return sendError(res, 'Access denied. You can only edit your own profile.', 403);
     }
 
-    const { village_id, address } = req.body;
-    const farmer = await updateFarmer(req.params.id, { village_id, address });
+    const {
+      village_id,
+      address,
+      land_area,
+      status,
+      whatsapp_opt_in,
+      preferred_language,
+    } = req.body;
+    const farmer = await updateFarmer(req.params.id, {
+      village_id,
+      address,
+      land_area,
+      status,
+      whatsapp_opt_in,
+      preferred_language,
+    });
     return sendSuccess(res, 'Farmer updated successfully', farmer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateConsent(req, res, next) {
+  try {
+    const existing = await getFarmerById(req.params.id);
+    if (!existing) {
+      return sendError(res, 'Farmer not found.', 404);
+    }
+    if (req.user.role === 'farmer' && existing.user_id !== req.user.id) {
+      return sendError(
+        res,
+        'Access denied. You can only update your own WhatsApp preference.',
+        403
+      );
+    }
+    const { whatsapp_opt_in, preferred_language } = req.body;
+    if (typeof whatsapp_opt_in !== 'boolean') {
+      return sendError(res, 'whatsapp_opt_in boolean is required.', 400);
+    }
+    const lang = preferred_language === 'en' ? 'en' : preferred_language === 'hi' ? 'hi' : undefined;
+    const updated = await updateFarmerWhatsappConsent(req.params.id, {
+      whatsapp_opt_in,
+      preferred_language: lang,
+    });
+    return sendSuccess(res, 'WhatsApp preference updated successfully', updated);
   } catch (err) {
     next(err);
   }

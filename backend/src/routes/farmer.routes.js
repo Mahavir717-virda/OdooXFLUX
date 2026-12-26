@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { create, list, getById, update, bookings } from '../controllers/farmer.controller.js';
+import { create, list, getById, update, bookings, updateConsent } from '../controllers/farmer.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { allowRoles } from '../middleware/role.middleware.js';
 
@@ -11,6 +11,7 @@ router.post('/', allowRoles('admin', 'manager'), create);
 router.get('/', allowRoles('admin', 'manager', 'operator', 'farmer'), list);
 router.get('/:id', allowRoles('admin', 'manager', 'operator', 'farmer'), getById);
 router.put('/:id', allowRoles('admin', 'manager'), update);
+router.patch('/:id/whatsapp-consent', allowRoles('admin', 'manager', 'farmer'), updateConsent);
 router.get('/:id/bookings', allowRoles('admin', 'manager', 'operator', 'farmer'), bookings);
 
 export default router;
