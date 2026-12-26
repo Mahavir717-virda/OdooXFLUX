@@ -272,7 +272,7 @@ export async function generateBookingInvoice(
            due_date,
            finalized_at
          )
-         VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8,0,$9,$10,$11,$12,CASE WHEN $9 = 'draft' THEN NULL ELSE CURRENT_TIMESTAMP END)
+         VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8,0,$9::varchar,$10,$11,$12,CASE WHEN $9::text = 'draft' THEN NULL ELSE CURRENT_TIMESTAMP END)
          RETURNING *`,
         [
           invoiceNumber,
@@ -441,7 +441,7 @@ export async function generateToolInvoice(
            due_date,
            finalized_at
          )
-         VALUES ($1,$2,$3,$4,0,$5,$6,$7,$8,0,$9,$10,$11,$12,CASE WHEN $9 = 'draft' THEN NULL ELSE CURRENT_TIMESTAMP END)
+         VALUES ($1,$2,$3,$4,0,$5,$6,$7,$8,0,$9::varchar,$10,$11,$12,CASE WHEN $9::text = 'draft' THEN NULL ELSE CURRENT_TIMESTAMP END)
          RETURNING *`,
         [
           invoiceNumber,

@@ -38,3 +38,4 @@ export {
   notificationsApi,
   settingsApi,
 } from './financeService';
+export { reportsApi } from './reportsService';

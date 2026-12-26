@@ -83,9 +83,9 @@ export async function recordPayment({
          )
          VALUES (
            $1, $2, $3, $4, COALESCE($5::timestamp, CURRENT_TIMESTAMP),
-           $6, $7, $8, $9,
-           CASE WHEN $9 = 'verified' THEN $6 ELSE NULL END,
-           CASE WHEN $9 = 'verified' THEN CURRENT_TIMESTAMP ELSE NULL END,
+           $6::int, $7, $8, $9::varchar,
+           CASE WHEN $9::text = 'verified' THEN $6::int ELSE NULL END,
+           CASE WHEN $9::text = 'verified' THEN CURRENT_TIMESTAMP ELSE NULL END,
            $10
          )
          RETURNING *`,
@@ -591,6 +591,10 @@ export async function createSubsidy({
   equipment_id,
   purchase_amount,
   subsidy_percentage = 40,
+  claimed_amount,
+  application_reference,
+  approved_amount,
+  amount_received,
   status = 'submitted',
   claim_date,
 }) {
@@ -600,6 +604,9 @@ export async function createSubsidy({
        purchase_amount,
        subsidy_percentage,
        claimed_amount,
+       application_reference,
+       approved_amount,
+       amount_received,
        status,
        claim_date
      )
@@ -607,12 +614,25 @@ export async function createSubsidy({
        $1,
        $2,
        $3,
-       ROUND($2::numeric * $3::numeric / 100, 2),
-       $4,
-       COALESCE($5, CURRENT_DATE)
+       COALESCE($4::numeric, ROUND($2::numeric * $3::numeric / 100, 2)),
+       $5,
+       COALESCE($6::numeric, 0),
+       COALESCE($7::numeric, 0),
+       $8,
+       COALESCE($9, CURRENT_DATE)
      )
      RETURNING *`,
-    [equipment_id, purchase_amount, subsidy_percentage, status, claim_date || null]
+    [
+      equipment_id,
+      purchase_amount,
+      subsidy_percentage,
+      claimed_amount !== undefined && claimed_amount !== '' ? claimed_amount : null,
+      application_reference || null,
+      approved_amount !== undefined && approved_amount !== '' ? approved_amount : null,
+      amount_received !== undefined && amount_received !== '' ? amount_received : null,
+      status,
+      claim_date || null,
+    ]
   );
   return r.rows[0];
 }
@@ -629,10 +649,29 @@ export async function listSubsidies({ status }) {
   return r.rows;
 }
 
-export async function updateSubsidy(id, { status, claimed_amount, claim_date }) {
+export async function updateSubsidy(
+  id,
+  { status, claimed_amount, claim_date, application_reference, approved_amount, amount_received }
+) {
   const r = await pool.query(
-    'UPDATE subsidy_claims SET status=COALESCE($1,status),claimed_amount=COALESCE($2,claimed_amount),claim_date=COALESCE($3,claim_date) WHERE id=$4 RETURNING *',
-    [status ?? null, claimed_amount ?? null, claim_date ?? null, id]
+    `UPDATE subsidy_claims
+     SET status = COALESCE($1, status),
+         claimed_amount = COALESCE($2, claimed_amount),
+         claim_date = COALESCE($3, claim_date),
+         application_reference = COALESCE($4, application_reference),
+         approved_amount = COALESCE($5, approved_amount),
+         amount_received = COALESCE($6, amount_received)
+     WHERE id = $7
+     RETURNING *`,
+    [
+      status ?? null,
+      claimed_amount !== undefined && claimed_amount !== '' ? claimed_amount : null,
+      claim_date ?? null,
+      application_reference !== undefined ? (application_reference || null) : null,
+      approved_amount !== undefined && approved_amount !== '' ? approved_amount : null,
+      amount_received !== undefined && amount_received !== '' ? amount_received : null,
+      id,
+    ]
   );
   return r.rows[0] || null;
 }
@@ -650,12 +689,36 @@ export async function listEmis({ status, equipment_id } = {}) {
   return r.rows;
 }
 
-export async function createEmi({ equipment_id, lender_name, emi_amount, due_date }) {
+export async function createEmi({
+  equipment_id,
+  lender_name,
+  loan_reference,
+  original_loan_amount,
+  total_installments,
+  emi_amount,
+  principal_amount,
+  interest_amount,
+  due_date,
+}) {
   const r = await pool.query(
-    `INSERT INTO tractor_emis (equipment_id, lender_name, emi_amount, due_date, status)
-     VALUES ($1, $2, $3, $4, 'pending')
+    `INSERT INTO tractor_emis (
+       equipment_id, lender_name, loan_reference, original_loan_amount,
+       total_installments, emi_amount, principal_amount, interest_amount,
+       due_date, status
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')
      RETURNING *`,
-    [equipment_id, lender_name || null, emi_amount, due_date]
+    [
+      equipment_id,
+      lender_name || null,
+      loan_reference || null,
+      original_loan_amount !== undefined && original_loan_amount !== '' ? original_loan_amount : null,
+      total_installments !== undefined && total_installments !== '' ? Number(total_installments) : null,
+      emi_amount,
+      principal_amount !== undefined && principal_amount !== '' ? principal_amount : null,
+      interest_amount !== undefined && interest_amount !== '' ? interest_amount : null,
+      due_date,
+    ]
   );
   return r.rows[0];
 }

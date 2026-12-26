@@ -68,6 +68,7 @@ CREATE TABLE operators (
     id SERIAL PRIMARY KEY,
     user_id INT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     phone VARCHAR(15),
+    hourly_wage DECIMAL(10,2) NOT NULL DEFAULT 150.00 CHECK (hourly_wage >= 0),
     status VARCHAR(20) NOT NULL DEFAULT 'available'
         CHECK (status IN ('available', 'assigned', 'on_leave', 'inactive')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -321,9 +322,23 @@ CREATE TABLE subsidy_claims (
     subsidy_percentage DECIMAL(5,2) NOT NULL
         CHECK (subsidy_percentage >= 0 AND subsidy_percentage <= 100),
     claimed_amount DECIMAL(12,2) NOT NULL CHECK (claimed_amount >= 0),
+    amount_received DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (amount_received >= 0),
     status VARCHAR(20) NOT NULL DEFAULT 'submitted'
         CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'disbursed')),
     claim_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE operational_expenses (
+    id SERIAL PRIMARY KEY,
+    category VARCHAR(40) NOT NULL
+        CHECK (category IN ('diesel', 'maintenance', 'spare_parts', 'operator_wages', 'emi', 'other')),
+    amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
+    expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    equipment_id INT REFERENCES equipment(id) ON DELETE SET NULL,
+    description TEXT NOT NULL,
+    attachment_url TEXT,
+    recorded_by INT REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -379,6 +394,9 @@ CREATE INDEX idx_invoices_due_date ON invoices(due_date);
 CREATE INDEX idx_invoice_audit_logs_invoice_id ON invoice_audit_logs(invoice_id);
 CREATE INDEX idx_tool_rentals_farmer_id ON tool_rentals(farmer_id);
 CREATE INDEX idx_maintenance_equipment_id ON maintenance(equipment_id);
+CREATE INDEX idx_operational_expenses_date ON operational_expenses(expense_date);
+CREATE INDEX idx_operational_expenses_category ON operational_expenses(category);
+CREATE INDEX idx_operational_expenses_equipment_id ON operational_expenses(equipment_id);
 CREATE INDEX idx_rainfall_village_date ON rainfall_records(village_id, recorded_date);
 
 COMMIT;

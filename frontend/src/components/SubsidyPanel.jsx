@@ -31,6 +31,9 @@ const EMPTY_FORM = {
   purchase_amount: '',
   subsidy_percentage: '40',
   claimed_amount: '',
+  application_reference: '',
+  approved_amount: '',
+  amount_received: '',
   claim_status: 'submitted',
   claim_date: '',
   notes: '',
@@ -125,6 +128,11 @@ export default function SubsidyPanel() {
           status: form.claim_status,
           claimed_amount:
             form.claimed_amount !== '' ? Number(form.claimed_amount) : undefined,
+          application_reference: form.application_reference.trim() || undefined,
+          approved_amount:
+            form.approved_amount !== '' ? Number(form.approved_amount) : undefined,
+          amount_received:
+            form.amount_received !== '' ? Number(form.amount_received) : undefined,
           claim_date: form.claim_date || undefined,
         });
         setSuccess('Subsidy claim updated.');
@@ -137,6 +145,11 @@ export default function SubsidyPanel() {
             form.claimed_amount !== ''
               ? Number(form.claimed_amount)
               : Number(calcClaimPreview(form.purchase_amount, form.subsidy_percentage)),
+          application_reference: form.application_reference.trim() || undefined,
+          approved_amount:
+            form.approved_amount !== '' ? Number(form.approved_amount) : undefined,
+          amount_received:
+            form.amount_received !== '' ? Number(form.amount_received) : undefined,
           status: form.claim_status,
           claim_status: form.claim_status,
           claim_date: form.claim_date,
@@ -202,6 +215,9 @@ export default function SubsidyPanel() {
               purchase_amount: String(row.purchase_amount ?? ''),
               subsidy_percentage: String(row.subsidy_percentage ?? 40),
               claimed_amount: String(row.claimed_amount ?? ''),
+              application_reference: String(row.application_reference ?? ''),
+              approved_amount: String(row.approved_amount ?? ''),
+              amount_received: String(row.amount_received ?? ''),
               claim_status: String(row.status || row.claim_status || 'submitted').toLowerCase(),
               claim_date: row.claim_date ? String(row.claim_date).slice(0, 10) : '',
               notes: '',
@@ -361,6 +377,34 @@ export default function SubsidyPanel() {
               value={form.claimed_amount}
               onChange={(e) => setForm((p) => ({ ...p, claimed_amount: e.target.value }))}
               helperText="Editable; previewed from purchase amount × subsidy %."
+              disabled={submitting}
+            />
+            <InputField
+              label="Application Reference"
+              name="application_reference"
+              value={form.application_reference}
+              onChange={(e) => setForm((p) => ({ ...p, application_reference: e.target.value }))}
+              placeholder="e.g. SUB-2026-001"
+              disabled={submitting}
+            />
+            <InputField
+              label="Approved Amount (₹)"
+              name="approved_amount"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.approved_amount}
+              onChange={(e) => setForm((p) => ({ ...p, approved_amount: e.target.value }))}
+              disabled={submitting}
+            />
+            <InputField
+              label="Amount Received (₹)"
+              name="amount_received"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.amount_received}
+              onChange={(e) => setForm((p) => ({ ...p, amount_received: e.target.value }))}
               disabled={submitting}
             />
             <InputField

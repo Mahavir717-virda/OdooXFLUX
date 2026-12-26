@@ -398,6 +398,9 @@ export const settingsApi = {
   },
 
   update: async (payload) => {
+    if (USE_MOCK_DATA) {
+      return { ...payload };
+    }
     return unwrapData(await api.put(endpoints.settings, payload));
   },
 };
