@@ -2,9 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarDays,
+  CheckCircle2,
   CreditCard,
   FileText,
+  Fuel,
+  HardHat,
   IndianRupee,
+  MapPin,
   RefreshCw,
   Timer,
   Tractor,
@@ -13,7 +17,6 @@ import {
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DashboardCard from '../components/DashboardCard';
-import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Loading from '../components/Loading';
 import StatusBadge from '../components/StatusBadge';
@@ -21,46 +24,25 @@ import { EmptyState, ErrorBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
 import { dashboardApi } from '../services/api';
+import loginSunrise from '../assets/login-sunrise.jpg';
 
 function money(val) {
   if (val === undefined || val === null || val === '') return '—';
   const num = Number(val);
-  return Number.isNaN(num) ? '—' : `₹${num.toFixed(2)}`;
+  return Number.isNaN(num) ? '—' : `₹${num.toLocaleString('en-IN')}`;
 }
 
-function BarChartList({ items = [], valueKey = 'value', labelKey = 'label', format = money, color = '' }) {
-  if (!items.length) {
-    return (
-      <EmptyState
-        title="No data available"
-        description="Values will render once the backend returns report records."
-      />
-    );
-  }
-  const max = Math.max(...items.map((item) => Number(item[valueKey] ?? 0)), 1);
+function shortMoney(n) {
+  const num = Number(n ?? 0);
+  if (num >= 100000) return `₹${(num / 100000).toFixed(2)}L`;
+  if (num >= 1000) return `₹${(num / 1000).toFixed(1)}K`;
+  return `₹${num}`;
+}
 
-  return (
-    <div className="bar-chart">
-      {items.map((item, idx) => {
-        const raw = Number(item[valueKey] ?? 0);
-        const pct = Math.max(0, Math.min(100, (raw / max) * 100));
-        return (
-          <div key={item.id ?? item[labelKey] ?? idx} className="bar-row">
-            <div className="bar-meta">
-              <span className="bar-label">{item[labelKey] || '—'}</span>
-              <span className="bar-value">{format(raw)}</span>
-            </div>
-            <div className="bar-track">
-              <div
-                className={`bar-fill ${color}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
+function splitMachineName(raw = '') {
+  const match = String(raw).match(/^(.*)\s*\((.*)\)$/);
+  if (match) return { main: match[1], code: match[2] };
+  return { main: raw || '—', code: '' };
 }
 
 function NonFinancialHome({ role, name }) {
@@ -171,7 +153,6 @@ export default function Dashboard() {
     };
   }, [isAuthorized, season, fromDate, toDate]);
 
-  // Never render financial dashboard info for Operator or Farmer roles
   if (!isAuthorized) {
     return <NonFinancialHome role={role} name={user?.name} />;
   }
@@ -191,19 +172,76 @@ export default function Dashboard() {
     ? data.cash_vs_upi
     : data?.collections
     ? [
-        { label: 'Cash', value: Number(data.collections.cash ?? 0) },
         { label: 'UPI', value: Number(data.collections.upi ?? 0) },
+        { label: 'Cash', value: Number(data.collections.cash ?? 0) },
       ]
     : [];
   const expenses = data?.expenses || {};
   const subsidyClaims = Array.isArray(data?.subsidy_claims) ? data.subsidy_claims : [];
 
+  // Combine income & running cost by machine for the grouped column chart
+  const machineComparisons = incomeByMachine.map((item, idx) => {
+    const costMatch =
+      runningCostByMachine.find(
+        (c) =>
+          (c.id !== undefined && c.id === item.id) ||
+          c.equipment_name === item.equipment_name
+      ) || runningCostByMachine[idx];
+    const income = Number(item.income ?? 0);
+    const cost = Number(costMatch?.cost ?? 0);
+    return {
+      id: item.id ?? idx,
+      name: item.equipment_name || '—',
+      income,
+      cost,
+    };
+  });
+
+  const maxColVal = Math.max(
+    ...machineComparisons.flatMap((m) => [m.income, m.cost]),
+    1
+  );
+
+  // Collections donut math
+  const upiItem = collections.find((c) => String(c.label).toLowerCase() === 'upi');
+  const cashItem = collections.find((c) => String(c.label).toLowerCase() === 'cash');
+  const upiVal = Number(upiItem?.value ?? 0);
+  const cashVal = Number(cashItem?.value ?? 0);
+  const totalCollected = upiVal + cashVal;
+  const upiPct = totalCollected > 0 ? (upiVal / totalCollected) * 100 : 0;
+
+  // Village dues total
+  const totalVillageDues = villageDues.reduce(
+    (sum, v) => sum + Number(v.outstanding_amount ?? 0),
+    0
+  );
+
+  // Expenses list
+  const expenseItems = [
+    { label: 'Fuel expenses', value: Number(expenses.fuel_expenses ?? 0), icon: Fuel },
+    { label: 'Maintenance expenses', value: Number(expenses.maintenance_expenses ?? 0), icon: Wrench },
+    { label: 'Operator wages', value: Number(expenses.operator_wages ?? 0), icon: HardHat },
+  ];
+  const totalExpenses = expenseItems.reduce((sum, e) => sum + e.value, 0);
+
   return (
     <div className="page">
-      <PageHeader
-        title="Owner Dashboard"
-        description="Real-time financial performance, equipment utilization, expenses, and subsidy status."
-        actions={
+      {/* Dark Forest Green Seamless Tractor Hero Banner */}
+      <div className="dash-hero">
+        <img
+          src={loginSunrise}
+          alt=""
+          aria-hidden="true"
+          className="dash-hero-bg"
+        />
+        <div className="dash-hero-content">
+          <div>
+            <h2>Owner Dashboard</h2>
+            <p>
+              Real-time financial performance, equipment utilization, expenses, and subsidy status.
+            </p>
+          </div>
+
           <div className="filter-bar">
             <InputField
               name="seasonFilter"
@@ -231,8 +269,8 @@ export default function Dashboard() {
               Refresh
             </Button>
           </div>
-        }
-      />
+        </div>
+      </div>
 
       {error && !loading && <ErrorBanner message={error} onRetry={loadDashboard} />}
 
@@ -242,7 +280,8 @@ export default function Dashboard() {
         </section>
       ) : (
         <>
-          <div className="stats-grid">
+          {/* 4 Gradient Money KPI Cards */}
+          <div className="stats-grid kpis-gradient">
             <DashboardCard
               title="Income Today"
               value={money(summary.income_today)}
@@ -267,157 +306,285 @@ export default function Dashboard() {
               helper="Unpaid invoice balance"
               icon={CreditCard}
             />
-            <DashboardCard
-              title="Total Equipment"
-              value={summary.total_equipment ?? '—'}
-              helper="Registered fleet"
-              icon={Tractor}
-            />
-            <DashboardCard
-              title="Equipment Available"
-              value={summary.equipment_available ?? '—'}
-              helper="Ready to assign"
-              icon={Tractor}
-            />
-            <DashboardCard
-              title="Under Maintenance"
-              value={summary.equipment_under_maintenance ?? '—'}
-              helper="Unavailable for dispatch"
-              icon={Wrench}
-            />
           </div>
 
+          {/* Single Fleet Status Strip */}
+          <div className="card fleet-strip">
+            <div className="fleet-strip-item">
+              <span className="stat-icon">
+                <Tractor size={20} />
+              </span>
+              <strong>{summary.total_equipment ?? '—'}</strong>
+              <span>Total equipment</span>
+            </div>
+            <div className="fleet-strip-item">
+              <span className="stat-icon">
+                <CheckCircle2 size={20} />
+              </span>
+              <strong>{summary.equipment_available ?? '—'}</strong>
+              <span>Available to assign</span>
+            </div>
+            <div className="fleet-strip-item">
+              <span className="stat-icon">
+                <Wrench size={20} />
+              </span>
+              <strong>{summary.equipment_under_maintenance ?? '—'}</strong>
+              <span>Under maintenance</span>
+            </div>
+          </div>
+
+          {/* Grouped Column Chart + Utilization Rings + Donut Pie */}
           <div className="grid-2">
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Income by Machine</h3>
-              </div>
+            <section className="card dash-wide">
               <div className="card-body">
-                <BarChartList
-                  items={incomeByMachine}
-                  labelKey="equipment_name"
-                  valueKey="income"
-                />
+                <div className="chart-title-row">
+                  <h3 className="card-title">Income and running cost by machine</h3>
+                  <div className="chart-key">
+                    <span style={{ '--k': '#1f5c39' }}>Income</span>
+                    <span style={{ '--k': '#d69a3a' }}>Running cost</span>
+                  </div>
+                </div>
+                {machineComparisons.length === 0 ? (
+                  <EmptyState
+                    title="No machine financial data"
+                    description="Income and running cost comparisons will appear once returned by the backend."
+                  />
+                ) : (
+                  <div className="cols-grid">
+                    {machineComparisons.map((m) => {
+                      const label = splitMachineName(m.name);
+                      return (
+                        <div key={m.id}>
+                          <div className="col-plot">
+                            <div
+                              className="col-bar in"
+                              style={{ height: `${(m.income / maxColVal) * 100}%` }}
+                              title={money(m.income)}
+                            >
+                              <span>{shortMoney(m.income)}</span>
+                            </div>
+                            <div
+                              className="col-bar out"
+                              style={{ height: `${(m.cost / maxColVal) * 100}%` }}
+                              title={money(m.cost)}
+                            >
+                              <span>{shortMoney(m.cost)}</span>
+                            </div>
+                          </div>
+                          <div className="col-name">
+                            <b>{label.main}</b>
+                            {label.code && <small>{label.code}</small>}
+                          </div>
+                          <div className="col-left-pill">
+                            {money(m.income - m.cost)} after running cost
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </section>
 
             <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Running Cost by Machine</h3>
-              </div>
               <div className="card-body">
-                <BarChartList
-                  items={runningCostByMachine}
-                  labelKey="equipment_name"
-                  valueKey="cost"
-                  color="danger"
-                />
+                <h3 className="card-title">Equipment utilization</h3>
+                {utilization.length === 0 ? (
+                  <EmptyState
+                    title="No utilization data"
+                    description="Equipment utilization percentages will load from the backend."
+                  />
+                ) : (
+                  <div className="rings-grid">
+                    {utilization.map((u, idx) => {
+                      const pct = Math.max(0, Math.min(100, Number(u.utilization_percent ?? 0)));
+                      const label = splitMachineName(u.equipment_name);
+                      return (
+                        <div key={u.id ?? idx}>
+                          <div className="ring-circle" style={{ '--v': pct }}>
+                            <b>{pct}%</b>
+                          </div>
+                          <b style={{ display: 'block', fontSize: 14 }}>{label.main}</b>
+                          {label.code && (
+                            <small style={{ color: 'var(--mute)' }}>{label.code}</small>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </section>
 
             <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Equipment Utilization</h3>
-              </div>
               <div className="card-body">
-                <BarChartList
-                  items={utilization}
-                  labelKey="equipment_name"
-                  valueKey="utilization_percent"
-                  format={(v) => `${v}%`}
-                  color="info"
-                />
-              </div>
-            </section>
-
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Cash vs UPI Collections</h3>
-              </div>
-              <div className="card-body">
-                <BarChartList
-                  items={collections}
-                  labelKey="label"
-                  valueKey="value"
-                  color="info"
-                />
+                <h3 className="card-title">Cash vs UPI collections</h3>
+                {totalCollected <= 0 ? (
+                  <EmptyState
+                    title="No collections data"
+                    description="Cash and UPI totals will display once payments are recorded."
+                  />
+                ) : (
+                  <div className="pie-wrap">
+                    <div className="donut-chart" style={{ '--v': upiPct }}>
+                      <div className="donut-center">
+                        <b>{shortMoney(totalCollected)}</b>
+                        <small>collected</small>
+                      </div>
+                    </div>
+                    <ul className="pie-legend">
+                      <li style={{ '--k': '#1f5c39' }}>
+                        <span>UPI, {Math.round(upiPct)}%</span>
+                        <b>{money(upiVal)}</b>
+                      </li>
+                      <li style={{ '--k': '#d69a3a' }}>
+                        <span>Cash, {Math.round(100 - upiPct)}%</span>
+                        <b>{money(cashVal)}</b>
+                      </li>
+                    </ul>
+                  </div>
+                )}
               </div>
             </section>
           </div>
 
+          {/* Village Dues Table + Expense Breakdown */}
           <div className="grid-2">
             <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Village-wise Outstanding Dues</h3>
+              <div className="card-body">
+                <h3 className="card-title" style={{ marginBottom: 10 }}>
+                  Village-wise Outstanding Dues
+                </h3>
+                {villageDues.length === 0 ? (
+                  <EmptyState title="No village dues data" />
+                ) : (
+                  <div className="table-wrapper">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Village</th>
+                          <th>Share of dues</th>
+                          <th className="text-right">Outstanding</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {villageDues.map((row, idx) => {
+                          const amt = Number(row.outstanding_amount ?? 0);
+                          const pct =
+                            totalVillageDues > 0
+                              ? Math.round((amt / totalVillageDues) * 100)
+                              : 0;
+                          return (
+                            <tr key={row.id ?? row.village_name ?? idx}>
+                              <td>
+                                <span className="tbl-ico">
+                                  <MapPin size={15} />
+                                </span>
+                                {row.village_name}
+                              </td>
+                              <td>
+                                <div className="tbl-bar">
+                                  <i style={{ width: `${pct}%` }} />
+                                </div>
+                                <small>{pct}%</small>
+                              </td>
+                              <td className="text-right">
+                                <b>{money(amt)}</b>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td colSpan={2}>Total</td>
+                          <td className="text-right">{money(totalVillageDues)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
               </div>
-              <DataTable
-                columns={[
-                  { key: 'village_name', label: 'Village' },
-                  {
-                    key: 'outstanding_amount',
-                    label: 'Outstanding Dues',
-                    render: (row) => money(row.outstanding_amount),
-                  },
-                ]}
-                rows={villageDues}
-                emptyTitle="No village dues data"
-              />
             </section>
 
             <section className="card">
-              <div className="card-header">
+              <div className="card-body">
                 <h3 className="card-title">Expense Breakdown</h3>
-              </div>
-              <div className="card-body">
-                <div className="legend-list">
-                  <div className="legend-item">
-                    <span>Fuel Expenses</span>
-                    <strong>{money(expenses.fuel_expenses)}</strong>
-                  </div>
-                  <div className="legend-item">
-                    <span>Maintenance Expenses</span>
-                    <strong>{money(expenses.maintenance_expenses)}</strong>
-                  </div>
-                  <div className="legend-item">
-                    <span>Operator Wages</span>
-                    <strong>{money(expenses.operator_wages)}</strong>
-                  </div>
+                {expenseItems.map(({ label, value, icon: Icon }) => {
+                  const pct =
+                    totalExpenses > 0 ? Math.round((value / totalExpenses) * 100) : 0;
+                  return (
+                    <div key={label} className="exp-row">
+                      <span className="stat-icon">
+                        <Icon size={17} />
+                      </span>
+                      <div className="exp-body">
+                        <div className="exp-meta">
+                          <span>{label}</span>
+                          <b>{money(value)}</b>
+                        </div>
+                        <div className="bar-track">
+                          <div className="bar-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <small style={{ color: 'var(--mute)' }}>{pct}% of expenses</small>
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="exp-total">
+                  <span>Total expenses</span>
+                  <b>{money(totalExpenses)}</b>
                 </div>
               </div>
             </section>
           </div>
 
+          {/* Subsidy Claim Status Table */}
           <section className="card">
-            <div className="card-header">
-              <h3 className="card-title">Subsidy Claim Status</h3>
+            <div className="card-body">
+              <h3 className="card-title" style={{ marginBottom: 10 }}>
+                Subsidy Claim Status
+              </h3>
+              {subsidyClaims.length === 0 ? (
+                <EmptyState title="No subsidy claims reported" />
+              ) : (
+                <div className="table-wrapper">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Harvester</th>
+                        <th>Subsidy</th>
+                        <th className="text-right">Claimed amount</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {subsidyClaims.map((row, idx) => (
+                        <tr key={row.id ?? idx}>
+                          <td>
+                            <span className="tbl-ico">
+                              <Tractor size={15} />
+                            </span>
+                            {row.equipment_name || row.harvester_name || '—'}
+                          </td>
+                          <td>
+                            {row.subsidy_percentage !== undefined
+                              ? `${row.subsidy_percentage}%`
+                              : '—'}
+                          </td>
+                          <td className="text-right">
+                            <b>{money(row.claimed_amount)}</b>
+                          </td>
+                          <td>
+                            <StatusBadge status={row.claim_status || 'Pending'} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
-            <DataTable
-              columns={[
-                {
-                  key: 'equipment_name',
-                  label: 'Harvester',
-                  render: (row) => row.equipment_name || row.harvester_name || '—',
-                },
-                {
-                  key: 'subsidy_percentage',
-                  label: 'Subsidy %',
-                  render: (row) =>
-                    row.subsidy_percentage !== undefined ? `${row.subsidy_percentage}%` : '—',
-                },
-                {
-                  key: 'claimed_amount',
-                  label: 'Claimed Amount',
-                  render: (row) => money(row.claimed_amount),
-                },
-                {
-                  key: 'claim_status',
-                  label: 'Status',
-                  render: (row) => <StatusBadge status={row.claim_status || 'Pending'} />,
-                },
-              ]}
-              rows={subsidyClaims}
-              emptyTitle="No subsidy claims reported"
-            />
           </section>
         </>
       )}
