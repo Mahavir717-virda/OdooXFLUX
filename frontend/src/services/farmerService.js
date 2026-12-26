@@ -101,6 +101,9 @@ export const farmersApi = {
     }
     return unwrapData(
       await api.put(`${endpoints.farmers}/${id}`, {
+        name: payload.name !== undefined ? String(payload.name).trim() : undefined,
+        phone: payload.phone !== undefined ? String(payload.phone).trim() : undefined,
+        email: payload.email !== undefined ? String(payload.email).trim() : undefined,
         village_id: payload.village_id ? Number(payload.village_id) : null,
         address: payload.address || null,
         land_area:

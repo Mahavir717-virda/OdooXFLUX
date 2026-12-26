@@ -5,6 +5,7 @@ import {
   updateFarmer,
   updateFarmerWhatsappConsent,
   getFarmerBookings,
+  getFarmerAuditLogs,
 } from '../services/farmer.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 
@@ -79,6 +80,9 @@ export async function update(req, res, next) {
     }
 
     const {
+      name,
+      phone,
+      email,
       village_id,
       address,
       land_area,
@@ -86,15 +90,43 @@ export async function update(req, res, next) {
       whatsapp_opt_in,
       preferred_language,
     } = req.body;
+
+    if (name !== undefined && String(name).trim().length < 2) {
+      return sendError(res, 'Farmer name must be at least 2 characters.', 400);
+    }
+    if (phone !== undefined && String(phone).trim() && !/^[6-9]\d{9}$/.test(String(phone).trim().replace(/\D/g, ''))) {
+      return sendError(res, 'Enter a valid 10-digit Indian mobile number.', 400);
+    }
+    if (email !== undefined && String(email).trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+      return sendError(res, 'Enter a valid email address.', 400);
+    }
+
     const farmer = await updateFarmer(req.params.id, {
+      name,
+      phone,
+      email,
       village_id,
       address,
       land_area,
       status,
       whatsapp_opt_in,
       preferred_language,
+      updated_by: req.user?.id || null,
     });
     return sendSuccess(res, 'Farmer updated successfully', farmer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function auditLogs(req, res, next) {
+  try {
+    const existing = await getFarmerById(req.params.id);
+    if (!existing) {
+      return sendError(res, 'Farmer not found.', 404);
+    }
+    const logs = await getFarmerAuditLogs(req.params.id);
+    return sendSuccess(res, 'Farmer audit logs fetched successfully', logs);
   } catch (err) {
     next(err);
   }

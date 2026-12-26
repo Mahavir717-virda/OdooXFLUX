@@ -54,10 +54,21 @@ CREATE TABLE farmers (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE farmer_audit_logs (
+    id SERIAL PRIMARY KEY,
+    farmer_id INT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+    updated_fields TEXT[] NOT NULL,
+    previous_values JSONB NOT NULL,
+    new_values JSONB NOT NULL,
+    updated_by INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE operators (
     id SERIAL PRIMARY KEY,
     user_id INT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     phone VARCHAR(15),
+    hourly_wage DECIMAL(10,2) NOT NULL DEFAULT 150.00 CHECK (hourly_wage >= 0),
     status VARCHAR(20) NOT NULL DEFAULT 'available'
         CHECK (status IN ('available', 'assigned', 'on_leave', 'inactive')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -148,19 +159,33 @@ CREATE TABLE tool_rentals (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE SEQUENCE IF NOT EXISTS invoice_number_seq START WITH 1 INCREMENT BY 1;
+
 CREATE TABLE invoices (
     id SERIAL PRIMARY KEY,
+    invoice_number VARCHAR(32) UNIQUE,
     booking_id INT UNIQUE REFERENCES bookings(id) ON DELETE RESTRICT,
     tool_rental_id INT UNIQUE REFERENCES tool_rentals(id) ON DELETE RESTRICT,
-    total_amount DECIMAL(10,2) NOT NULL CHECK (total_amount >= 0),
-    paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
-    balance_amount DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (balance_amount >= 0),
-    tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
+    subtotal_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (subtotal_amount >= 0),
+    additional_charges DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (additional_charges >= 0),
+    deductions_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (deductions_amount >= 0),
+    deposit_applied DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (deposit_applied >= 0),
+    total_amount DECIMAL(12,2) NOT NULL CHECK (total_amount >= 0),
+    paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+    balance_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (balance_amount >= 0),
+    tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
     status VARCHAR(20) NOT NULL DEFAULT 'unpaid'
-        CHECK (status IN ('unpaid', 'partial', 'paid', 'cancelled')),
+        CHECK (status IN ('draft', 'unpaid', 'partial', 'paid', 'overdue', 'cancelled')),
+    service_description TEXT,
+    notes TEXT,
+    cancelled_reason TEXT,
+    cancelled_by INT REFERENCES users(id) ON DELETE SET NULL,
+    cancelled_at TIMESTAMP,
+    finalized_at TIMESTAMP,
     invoice_date DATE NOT NULL DEFAULT CURRENT_DATE,
     due_date DATE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (
         (booking_id IS NOT NULL AND tool_rental_id IS NULL) OR
         (booking_id IS NULL AND tool_rental_id IS NOT NULL)
@@ -168,14 +193,81 @@ CREATE TABLE invoices (
     CHECK (paid_amount + balance_amount = total_amount)
 );
 
+CREATE TABLE invoice_audit_logs (
+    id SERIAL PRIMARY KEY,
+    invoice_id INT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    action VARCHAR(40) NOT NULL
+        CHECK (action IN (
+            'created', 'auto_generated', 'draft_updated', 'finalized',
+            'adjusted', 'cancelled', 'payment_recorded', 'reminder_sent'
+        )),
+    performed_by INT REFERENCES users(id) ON DELETE SET NULL,
+    reason TEXT,
+    old_total DECIMAL(12,2),
+    new_total DECIMAL(12,2),
+    details JSONB,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE business_settings (
+    id INT PRIMARY KEY CHECK (id = 1),
+    business_name VARCHAR(150) NOT NULL DEFAULT 'Dharti Agri Rentals',
+    contact_phone VARCHAR(30) DEFAULT '',
+    contact_email VARCHAR(150) DEFAULT '',
+    office_address TEXT DEFAULT '',
+    default_due_days INT NOT NULL DEFAULT 15 CHECK (default_due_days >= 0 AND default_due_days <= 365),
+    gst_exempt_note TEXT NOT NULL DEFAULT 'GST is not charged: agricultural machine hire for farming services is GST-exempt.',
+    payment_instructions TEXT NOT NULL DEFAULT 'Pay via Cash or UPI at the Dharti Agri Rentals office. Please quote the invoice number as reference.',
+    default_rates JSONB NOT NULL DEFAULT '{
+        "tractor_rotavator": {"label": "Tractor + Rotavator", "rate": 1000, "unit": "hour"},
+        "tractor": {"label": "Tractor", "rate": 1000, "unit": "hour"},
+        "rotavator": {"label": "Rotavator", "rate": 1000, "unit": "hour"},
+        "seed_drill": {"label": "Seed Drill", "rate": 900, "unit": "acre"},
+        "combine_harvester": {"label": "Combine Harvester", "rate": 2000, "unit": "acre"},
+        "straw_reaper": {"label": "Straw Reaper", "rate": 1200, "unit": "acre"},
+        "small_tools": {"label": "Small Tools", "rate": 300, "unit": "day"},
+        "sprayer": {"label": "Sprayer", "rate": 300, "unit": "day"},
+        "water_pump": {"label": "Water Pump", "rate": 300, "unit": "day"}
+    }'::jsonb,
+    updated_by INT REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE payments (
     id SERIAL PRIMARY KEY,
+    receipt_number VARCHAR(32) UNIQUE,
     invoice_id INT NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
-    amount DECIMAL(10,2) NOT NULL CHECK (amount > 0),
+    amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
     payment_method VARCHAR(20) NOT NULL
         CHECK (payment_method IN ('cash', 'upi', 'bank_transfer')),
     transaction_id VARCHAR(100),
-    payment_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    payment_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    recorded_by INT REFERENCES users(id) ON DELETE SET NULL,
+    notes TEXT,
+    proof_url TEXT,
+    verification_status VARCHAR(25) NOT NULL DEFAULT 'verified'
+        CHECK (verification_status IN ('verified', 'pending_verification', 'reversed')),
+    verified_by INT REFERENCES users(id) ON DELETE SET NULL,
+    verified_at TIMESTAMP,
+    idempotency_key VARCHAR(120) UNIQUE,
+    is_reversed BOOLEAN NOT NULL DEFAULT FALSE,
+    reversal_reason TEXT,
+    reversed_by INT REFERENCES users(id) ON DELETE SET NULL,
+    reversed_at TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE payment_reminders (
+    id SERIAL PRIMARY KEY,
+    invoice_id INT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    farmer_id INT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+    channel VARCHAR(20) NOT NULL DEFAULT 'whatsapp'
+        CHECK (channel IN ('whatsapp', 'sms', 'copy_share', 'manual')),
+    delivery_status VARCHAR(25) NOT NULL DEFAULT 'sent'
+        CHECK (delivery_status IN ('sent', 'delivered', 'skipped', 'failed', 'copied')),
+    message_text TEXT,
+    sent_by INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE maintenance (
@@ -230,9 +322,23 @@ CREATE TABLE subsidy_claims (
     subsidy_percentage DECIMAL(5,2) NOT NULL
         CHECK (subsidy_percentage >= 0 AND subsidy_percentage <= 100),
     claimed_amount DECIMAL(12,2) NOT NULL CHECK (claimed_amount >= 0),
+    amount_received DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (amount_received >= 0),
     status VARCHAR(20) NOT NULL DEFAULT 'submitted'
         CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'disbursed')),
     claim_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE operational_expenses (
+    id SERIAL PRIMARY KEY,
+    category VARCHAR(40) NOT NULL
+        CHECK (category IN ('diesel', 'maintenance', 'spare_parts', 'operator_wages', 'emi', 'other')),
+    amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
+    expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    equipment_id INT REFERENCES equipment(id) ON DELETE SET NULL,
+    description TEXT NOT NULL,
+    attachment_url TEXT,
+    recorded_by INT REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -278,8 +384,19 @@ CREATE INDEX idx_equipment_type ON equipment(equipment_type);
 CREATE INDEX idx_equipment_status ON equipment(status);
 CREATE INDEX idx_farmers_village_id ON farmers(village_id);
 CREATE INDEX idx_invoices_status ON invoices(status);
+CREATE INDEX idx_payments_invoice_id ON payments(invoice_id);
+CREATE INDEX idx_payments_verification_status ON payments(verification_status);
+CREATE INDEX idx_payments_is_reversed ON payments(is_reversed);
+CREATE INDEX idx_payment_reminders_invoice_id ON payment_reminders(invoice_id);
+CREATE INDEX idx_invoices_invoice_number ON invoices(invoice_number);
+CREATE INDEX idx_invoices_invoice_date ON invoices(invoice_date);
+CREATE INDEX idx_invoices_due_date ON invoices(due_date);
+CREATE INDEX idx_invoice_audit_logs_invoice_id ON invoice_audit_logs(invoice_id);
 CREATE INDEX idx_tool_rentals_farmer_id ON tool_rentals(farmer_id);
 CREATE INDEX idx_maintenance_equipment_id ON maintenance(equipment_id);
+CREATE INDEX idx_operational_expenses_date ON operational_expenses(expense_date);
+CREATE INDEX idx_operational_expenses_category ON operational_expenses(category);
+CREATE INDEX idx_operational_expenses_equipment_id ON operational_expenses(equipment_id);
 CREATE INDEX idx_rainfall_village_date ON rainfall_records(village_id, recorded_date);
 
 COMMIT;
