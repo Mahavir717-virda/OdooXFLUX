@@ -3,6 +3,40 @@ import axios from 'axios';
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
 
+const TOKEN_STORAGE_KEY = 'dharti_token';
+
+/**
+ * Token storage helper.
+ * Uses sessionStorage so tokens clear when the browser tab closes.
+ * Note: For maximum production security, backend HTTP-only Secure cookies
+ * should be preferred when supported by the backend server.
+ */
+export const tokenStorage = {
+  get() {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set(token) {
+    try {
+      if (token) {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      }
+    } catch {
+      // Ignore storage quota/privacy errors
+    }
+  },
+  clear() {
+    try {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  },
+};
+
 const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15000,
@@ -11,10 +45,16 @@ const api = axios.create({
   },
 });
 
-// Attach auth token automatically when available
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
+
+// Attach JWT automatically when present
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('dharti_token');
+    const token = tokenStorage.get();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -23,35 +63,58 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Normalize API errors for consistent UI display
+// Normalize API errors cleanly without logging sensitive payloads or tokens
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    const status = error.response?.status || null;
+    const isAuthRoute = error.config?.url?.includes('/auth/login');
+
+    if (status === 401 && !isAuthRoute && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+
     const message =
       error.response?.data?.message ||
+      error.response?.data?.error ||
       (error.code === 'ECONNABORTED'
-        ? 'Request timed out. Please check your connection.'
+        ? 'Request timed out. Please check your connection and try again.'
         : error.request
         ? `Unable to reach the backend server at ${API_BASE_URL}.`
         : error.message || 'An unexpected error occurred.');
 
-    return Promise.reject({
-      status: error.response?.status || null,
-      message,
-      raw: error,
-    });
+    return Promise.reject({ status, message });
   }
 );
 
 /**
+ * Unwrap common API envelopes: { data: ... }, { success, data: ... }, or raw payloads.
+ */
+export function unwrapData(response) {
+  const body = response?.data;
+  if (body && typeof body === 'object' && 'data' in body) {
+    return body.data;
+  }
+  return body;
+}
+
+export function unwrapList(response) {
+  const payload = unwrapData(response);
+  if (Array.isArray(payload)) return payload;
+  if (payload && Array.isArray(payload.items)) return payload.items;
+  if (payload && Array.isArray(payload.rows)) return payload.rows;
+  return [];
+}
+
+/**
  * Endpoint registry for Dharti Agri Rentals.
- * No fake data is returned here — pages will connect to real backend routes.
  */
 export const endpoints = {
   auth: {
     login: '/auth/login',
     register: '/auth/register',
     me: '/auth/me',
+    logout: '/auth/logout',
   },
   dashboard: '/reports/dashboard',
   farmers: '/farmers',
@@ -68,6 +131,47 @@ export const endpoints = {
   payments: '/payments',
   reports: '/reports',
   settings: '/settings',
+};
+
+export const authApi = {
+  login: async (credentials) => unwrapData(await api.post(endpoints.auth.login, credentials)),
+  me: async () => unwrapData(await api.get(endpoints.auth.me)),
+  logout: async () => {
+    try {
+      await api.post(endpoints.auth.logout);
+    } catch {
+      // Logout proceeds client-side even if backend endpoint is absent
+    }
+  },
+};
+
+export const farmersApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.farmers, { params })),
+  getById: async (id) => unwrapData(await api.get(`${endpoints.farmers}/${id}`)),
+  create: async (payload) => unwrapData(await api.post(endpoints.farmers, payload)),
+  update: async (id, payload) => unwrapData(await api.put(`${endpoints.farmers}/${id}`, payload)),
+};
+
+export const villagesApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.villages, { params })),
+  getById: async (id) => unwrapData(await api.get(`${endpoints.villages}/${id}`)),
+  getFarmers: async (id) => unwrapList(await api.get(`${endpoints.villages}/${id}/farmers`)),
+  create: async (payload) => unwrapData(await api.post(endpoints.villages, payload)),
+  update: async (id, payload) => unwrapData(await api.put(`${endpoints.villages}/${id}`, payload)),
+};
+
+export const equipmentApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.equipment, { params })),
+  getById: async (id) => unwrapData(await api.get(`${endpoints.equipment}/${id}`)),
+  create: async (payload) => unwrapData(await api.post(endpoints.equipment, payload)),
+  update: async (id, payload) => unwrapData(await api.put(`${endpoints.equipment}/${id}`, payload)),
+};
+
+export const operatorsApi = {
+  list: async (params) => unwrapList(await api.get(endpoints.operators, { params })),
+  getById: async (id) => unwrapData(await api.get(`${endpoints.operators}/${id}`)),
+  create: async (payload) => unwrapData(await api.post(endpoints.operators, payload)),
+  update: async (id, payload) => unwrapData(await api.put(`${endpoints.operators}/${id}`, payload)),
 };
 
 export default api;
