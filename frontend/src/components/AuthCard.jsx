@@ -1,43 +1,49 @@
 import { Link } from 'react-router-dom';
-import { Sprout } from 'lucide-react';
-import heroAgri from '../assets/hero-agri.jpg';
+import GoldenLeavesCanvas from './GoldenLeavesCanvas';
+import loginSunrise from '../assets/login-sunrise.jpg';
+import dhartiLogo from '../assets/dharti-logo.png';
 
 export default function AuthCard({
   title,
   description,
-  visualTitle = 'Modern Farming Starts With Smart Equipment Access.',
-  visualText = 'Manage tractor bookings, fair scheduling, operators, maintenance, and transparent billing in one agricultural platform.',
+  visualTitle = 'Smart Farming Starts Here.',
+  visualText = 'Book tractors, harvesters, and implements with fair scheduling, verified work logs, and transparent billing.',
   children,
 }) {
   return (
-    <div className="auth-split">
+    <div className="sunrise-auth">
       <div
-        className="auth-visual"
-        style={{ backgroundImage: `url(${heroAgri})` }}
-      >
-        <div className="auth-visual-overlay" aria-hidden="true" />
-        <div className="auth-visual-content">
-          <Link to="/" className="pub-brand" style={{ color: '#ffffff' }}>
+        className="sunrise-auth-bg"
+        style={{
+          backgroundImage: `linear-gradient(115deg, rgba(23, 53, 38, 0.78), rgba(23, 53, 38, 0.36) 45%, rgba(23, 53, 38, 0.18)), url(${loginSunrise})`,
+        }}
+        aria-hidden="true"
+      />
+      <GoldenLeavesCanvas />
+
+      <div className="sunrise-wrap">
+        <div className="sunrise-story">
+          <Link to="/" className="sunrise-brand">
             <span
-              className="pub-brand-badge"
-              style={{ backgroundColor: '#74c69d', color: '#113420' }}
+              className="sunrise-brand-dot"
+              style={{ background: '#ffffff', padding: 4, overflow: 'hidden' }}
             >
-              <Sprout size={20} />
+              <img
+                src={dhartiLogo}
+                alt="Dharti Agri Rentals"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
             </span>
             <span>Dharti Agri Rentals</span>
           </Link>
+
+          <h1>{visualTitle}</h1>
+          <p>{visualText}</p>
         </div>
 
-        <div className="auth-visual-content">
-          <h2 className="auth-visual-title">{visualTitle}</h2>
-          <p className="auth-visual-text">{visualText}</p>
-        </div>
-      </div>
-
-      <div className="auth-form-side">
-        <div className="auth-form-card">
-          <h1 className="auth-form-heading">{title}</h1>
-          {description && <p className="auth-form-desc">{description}</p>}
+        <div className="sunrise-form-card">
+          <h2>{title}</h2>
+          {description && <p className="sunrise-form-desc">{description}</p>}
           {children}
         </div>
       </div>
