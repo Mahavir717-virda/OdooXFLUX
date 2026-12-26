@@ -40,6 +40,13 @@ export async function create(req, res, next) {
 export async function list(req, res, next) {
   try {
     const farmers = await getAllFarmers(req.user);
+    if (req.user?.role === 'farmer') {
+      return sendSuccess(
+        res,
+        'Farmers fetched successfully',
+        farmers.filter((f) => Number(f.user_id) === Number(req.user.id))
+      );
+    }
     return sendSuccess(res, 'Farmers fetched successfully', farmers);
   } catch (err) {
     next(err);
