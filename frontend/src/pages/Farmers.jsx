@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Pencil, Plus, RefreshCw, Users } from 'lucide-react';
+import { Eye, Mic, Pencil, Plus, RefreshCw, Users } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
@@ -8,7 +8,7 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import FarmerGroupsPanel from '../components/FarmerGroupsPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
-import { farmersApi, villagesApi } from '../services/api';
+import { API_BASE_URL, farmersApi, villagesApi } from '../services/api';
 
 const EMPTY_FORM = {
   name: '',
@@ -160,6 +160,13 @@ export default function Farmers() {
     }
   };
 
+  const openWebVoiceAssistant = (farmer) => {
+    const apiUrl = new URL(API_BASE_URL, window.location.origin);
+    apiUrl.pathname = `${apiUrl.pathname.replace(/\/+$/, '')}/voice/test`;
+    if (farmer.phone) apiUrl.searchParams.set('phone', farmer.phone);
+    window.open(apiUrl.toString(), '_blank', 'noopener,noreferrer');
+  };
+
   const validateForm = () => {
     const errors = {};
     if (!form.name.trim()) errors.name = 'Farmer name is required.';
@@ -286,6 +293,15 @@ export default function Farmers() {
             onClick={() => openEditModal(row)}
           >
             <Pencil size={15} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Start browser voice assistant"
+            aria-label={`Start web voice assistant for ${row.name}`}
+            onClick={() => openWebVoiceAssistant(row)}
+          >
+            <Mic size={15} />
           </button>
         </div>
       ),

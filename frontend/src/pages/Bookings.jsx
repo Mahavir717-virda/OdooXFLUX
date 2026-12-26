@@ -290,11 +290,6 @@ export default function Bookings() {
         row.requested_date ? formatDateOnly(row.requested_date) : '—',
     },
     {
-      key: 'request_source',
-      label: 'Source',
-      render: (row) => formatLabel(row.request_source || row.source),
-    },
-    {
       key: 'status',
       label: 'Status',
       render: (row) => <StatusBadge status={row.status || 'Pending'} />,
@@ -525,12 +520,6 @@ export default function Bookings() {
                 {viewingBooking.requested_date
                   ? String(viewingBooking.requested_date).slice(0, 10)
                   : '—'}
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Request Source</span>
-              <span className="detail-value">
-                {viewingBooking.request_source || viewingBooking.source || '—'}
               </span>
             </div>
             <div className="detail-item">

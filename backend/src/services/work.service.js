@@ -261,9 +261,9 @@ export async function completeWork(bookingId, userId) {
           await c.query(
             `INSERT INTO bookings (
                farmer_id, village_id, area_acres, equipment_type, crop,
-               requested_date, request_source, status, notes, parent_booking_id
+               requested_date, status, notes, parent_booking_id
              )
-             VALUES ($1,$2,$3,'straw_reaper',$4,$5,$6,'pending',$7,$8)
+             VALUES ($1,$2,$3,'straw_reaper',$4,$5,'pending',$6,$7)
              RETURNING *`,
             [
               bkRow.farmer_id,
@@ -271,7 +271,6 @@ export async function completeWork(bookingId, userId) {
               w.rows[0].actual_area_acres ?? bkRow.area_acres ?? null,
               bkRow.crop || null,
               followDate,
-              bkRow.request_source || 'phone',
               `Auto follow-up after combine harvester booking #${bookingId}`,
               bookingId,
             ]

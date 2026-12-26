@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import Loading from './Loading';
+import Button from './Button';
 import ViewToggle from './ViewToggle';
 import { EmptyState, ErrorState } from './StateMessage';
 
@@ -32,15 +33,18 @@ export default function DataTable({
   error = null,
   onRetry,
   emptyTitle = 'No records yet',
-  emptyDescription = 'Connect this module to the backend API to display live records.',
+  emptyDescription = 'No records match the current filters or none have been added yet.',
   emptyIcon,
   keyField = 'id',
   enableViewToggle = false,
   defaultView = 'table',
   view: controlledView,
   onViewChange,
+  pageSize = 10,
 }) {
   const [internalView, setInternalView] = useState(defaultView);
+  const [page, setPage] = useState(1);
+
   const currentView = controlledView ?? internalView;
   const setView = onViewChange ?? setInternalView;
 
@@ -53,7 +57,6 @@ export default function DataTable({
     const dataCols = columns.filter((col) => !isAction(col));
     const foundTitle = dataCols[0] || null;
 
-    // Pick best status/category column that actually exists on the rows
     const detectedKey =
       GROUP_PRIORITY.find(
         (key) =>
@@ -110,92 +113,139 @@ export default function DataTable({
     );
   }
 
-  const renderCell = (col, row, rowIndex) =>
-    col.render ? col.render(row, rowIndex) : row[col.key] ?? '—';
-
-  const activeView = controlledView !== undefined || enableViewToggle ? currentView : 'table';
+  const showKanban = enableViewToggle && currentView === 'kanban';
+  const showPagination = !showKanban && pageSize > 0 && rows.length > pageSize;
+  const totalPages = showPagination ? Math.ceil(rows.length / pageSize) : 1;
+  const currentPage = Math.min(page, totalPages);
+  const start = showPagination ? (currentPage - 1) * pageSize : 0;
+  const visibleRows = showPagination ? rows.slice(start, start + pageSize) : rows;
 
   return (
-    <div className="dt-container">
+    <div>
       {showInlineToggle && (
-        <div className="dt-toolbar">
-          <ViewToggle view={activeView} onChange={setView} />
+        <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0' }}>
+          <ViewToggle view={currentView} onChange={setView} />
         </div>
       )}
 
-      {activeView === 'table' ? (
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                {columns.map((col) => (
-                  <th key={col.key} style={col.headerStyle}>
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, rowIndex) => (
-                <tr key={row[keyField] ?? rowIndex}>
-                  {columns.map((col) => (
-                    <td key={col.key} style={col.cellStyle}>
-                      {renderCell(col, row, rowIndex)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div
-          className={`kanban-board ${groupKey ? '' : 'kanban-single-grid'}`}
-          role="region"
-          aria-label="Kanban board view"
-        >
-          {groupedRows.map(([label, items], colIdx) => (
-            <div key={label} className="kanban-column" style={{ '--col-i': colIdx }}>
+      {showKanban ? (
+        <div className="kanban-board">
+          {groupedRows.map(([groupLabel, items]) => (
+            <div key={groupLabel} className="kanban-column">
               <div className="kanban-column-header">
-                <span className="kanban-column-title">{label}</span>
+                <span className="kanban-column-title">{groupLabel}</span>
                 <span className="kanban-column-count">{items.length}</span>
               </div>
-
               <div className="kanban-column-body">
-                {items.map(({ row, rowIndex }, cardIdx) => (
-                  <article
-                    key={row[keyField] ?? rowIndex}
-                    className="kanban-card"
-                    style={{ '--card-i': cardIdx }}
-                  >
+                {items.map(({ row, rowIndex }) => (
+                  <div key={row[keyField] ?? rowIndex} className="kanban-card">
                     {titleCol && (
                       <div className="kanban-card-title">
-                        {renderCell(titleCol, row, rowIndex)}
+                        {titleCol.render ? titleCol.render(row, rowIndex) : row[titleCol.key] ?? '—'}
                       </div>
                     )}
-
-                    {metaCols.length > 0 && (
-                      <dl className="kanban-card-meta">
-                        {metaCols.slice(0, 6).map((col) => (
-                          <div key={col.key} className="kanban-meta-row">
-                            <dt>{col.label}</dt>
-                            <dd>{renderCell(col, row, rowIndex)}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    )}
-
+                    <div className="kanban-card-meta">
+                      {metaCols.map((col) => (
+                        <div key={col.key} className="kanban-card-row">
+                          <span className="kanban-card-label">{col.label}</span>
+                          <span className="kanban-card-value">
+                            {col.render ? col.render(row, rowIndex) : row[col.key] ?? '—'}
+                          </span>
+                        </div>
+                      ))}
+                      {groupKey && !metaCols.some((c) => c.key === groupKey) && (
+                        <div className="kanban-card-row">
+                          <span className="kanban-card-label">
+                            {columns.find((c) => c.key === groupKey)?.label || 'Group'}
+                          </span>
+                          <span className="kanban-card-value">
+                            {(() => {
+                              const gc = columns.find((c) => c.key === groupKey);
+                              return gc?.render ? gc.render(row, rowIndex) : formatGroupLabel(row[groupKey]);
+                            })()}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                     {actionCol && (
                       <div className="kanban-card-actions">
-                        {renderCell(actionCol, row, rowIndex)}
+                        {actionCol.render ? actionCol.render(row, rowIndex) : null}
                       </div>
                     )}
-                  </article>
+                  </div>
                 ))}
               </div>
             </div>
           ))}
         </div>
+      ) : (
+        <>
+          <div className="table-wrapper">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  {columns.map((col) => (
+                    <th key={col.key} style={col.headerStyle}>
+                      {col.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((row, rowIndex) => (
+                  <tr key={row[keyField] ?? start + rowIndex}>
+                    {columns.map((col) => (
+                      <td key={col.key} style={col.cellStyle}>
+                        {col.render ? col.render(row, start + rowIndex) : row[col.key] ?? '—'}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {showPagination && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 16px',
+                borderTop: '1px solid var(--color-border)',
+                flexWrap: 'wrap',
+                fontSize: 13,
+                color: 'var(--color-text-secondary)',
+              }}
+            >
+              <span>
+                Showing {start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage(currentPage - 1)}
+                >
+                  Prev
+                </Button>
+                <span>
+                  Page {currentPage} of {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage(currentPage + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

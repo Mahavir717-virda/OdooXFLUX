@@ -7,6 +7,7 @@ const router = Router();
 
 router.use(authMiddleware);
 
+router.get('/catalog', allowRoles('admin', 'manager', 'operator', 'farmer'), controller.catalog);
 router.get('/pending', allowRoles('admin', 'manager', 'operator'), controller.pending);
 router.get('/', allowRoles('admin', 'manager', 'operator', 'farmer'), controller.list);
 router.post('/bulk', allowRoles('admin', 'manager'), controller.createBulk);

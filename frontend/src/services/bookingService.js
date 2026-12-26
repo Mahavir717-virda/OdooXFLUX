@@ -175,6 +175,7 @@ export const bookingsApi = {
         : undefined,
       notes: payload.notes || undefined,
       voice_note_url: payload.voice_note_url || undefined,
+      status: payload.status ? String(payload.status).toLowerCase() : undefined,
     };
     return normalizeBooking(
       unwrapData(await api.put(`${endpoints.bookings}/${id}`, body))
