@@ -8,7 +8,7 @@ const r = Router();
 r.use(authMiddleware);
 
 r.get('/overdue', allowRoles('admin', 'manager'), c.overdue);
-r.get('/', allowRoles('admin', 'manager', 'operator'), c.list);
+r.get('/', allowRoles('admin', 'manager', 'operator', 'farmer'), c.list);
 r.post('/checkout', allowRoles('admin', 'manager'), c.checkout);
 r.post('/:id/return', allowRoles('admin', 'manager'), c.returned);
 

@@ -7,6 +7,7 @@ import DashboardCard from '../components/DashboardCard';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
 import { bookingsApi, equipmentApi, fuelRecordsApi } from '../services/api';
 
 function getId(item) {
@@ -31,6 +32,7 @@ export default function FuelRecords() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [equipmentFilter, setEquipmentFilter] = useState('');
 
   const [formOpen, setFormOpen] = useState(false);
@@ -90,20 +92,32 @@ export default function FuelRecords() {
   }, []);
 
   const filteredRecords = useMemo(() => {
-    if (!equipmentFilter) return records;
-    return records.filter(
-      (r) => String(r.equipment_id ?? r.equipment?.id ?? '') === equipmentFilter
-    );
-  }, [records, equipmentFilter]);
+    return records.filter((r) => {
+      if (
+        typeFilter &&
+        String(r.equipment_type || '').toLowerCase() !== typeFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (
+        equipmentFilter &&
+        String(r.equipment_id ?? r.equipment?.id ?? '') !== equipmentFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [records, typeFilter, equipmentFilter]);
 
   const machineExpenses = useMemo(() => {
-    if (summaryRows.length > 0) return summaryRows;
+    if (!typeFilter && !equipmentFilter && summaryRows.length > 0) return summaryRows;
     const map = new Map();
-    records.forEach((r) => {
+    filteredRecords.forEach((r) => {
       const key = String(r.equipment_id ?? r.equipment_name ?? 'unknown');
       const existing = map.get(key) || {
         id: key,
         equipment_name: r.equipment_name || r.equipment?.name || 'Unknown Machine',
+        equipment_type: r.equipment_type || '',
         total_liters: 0,
         total_cost: 0,
         entries: 0,
@@ -114,19 +128,19 @@ export default function FuelRecords() {
       map.set(key, existing);
     });
     return Array.from(map.values());
-  }, [summaryRows, records]);
+  }, [summaryRows, filteredRecords, typeFilter, equipmentFilter]);
 
   const totals = useMemo(() => {
-    const totalLiters = records.reduce(
+    const totalLiters = filteredRecords.reduce(
       (sum, r) => sum + Number(r.liters ?? r.fuel_liters ?? 0),
       0
     );
-    const totalCost = records.reduce(
+    const totalCost = filteredRecords.reduce(
       (sum, r) => sum + Number(r.total_cost ?? r.total_amount ?? 0),
       0
     );
     return { totalLiters, totalCost };
-  }, [records]);
+  }, [filteredRecords]);
 
   const updateCostField = (nextLiters, nextPrice) => {
     const l = Number(nextLiters);
@@ -189,6 +203,11 @@ export default function FuelRecords() {
       render: (row) => row.equipment_name || row.equipment?.name || '—',
     },
     {
+      key: 'equipment_type',
+      label: 'Vehicle Type',
+      render: (row) => (row.equipment_type ? formatLabel(row.equipment_type) : '—'),
+    },
+    {
       key: 'booking',
       label: 'Related Booking',
       render: (row) => row.booking_code || (row.booking_id ? `#${row.booking_id}` : '—'),
@@ -240,6 +259,16 @@ export default function FuelRecords() {
     label: eq.code ? `${eq.name} (${eq.code})` : eq.name,
   }));
 
+  const filteredEquipmentOptions = (typeFilter
+    ? equipmentList.filter(
+        (eq) => String(eq.equipment_type || eq.type || '').toLowerCase() === typeFilter.toLowerCase()
+      )
+    : equipmentList
+  ).map((eq) => ({
+    value: String(getId(eq)),
+    label: eq.code ? `${eq.name} (${eq.code})` : eq.name,
+  }));
+
   const bookingOptions = bookings.map((b) => ({
     value: String(getId(b)),
     label: `${b.booking_code || `#${getId(b)}`} — ${b.farmer_name || 'Farmer'}`,
@@ -281,7 +310,7 @@ export default function FuelRecords() {
         <DashboardCard
           title="Total Fuel Logged"
           value={`${totals.totalLiters.toFixed(1)} L`}
-          helper={`${records.length} record(s)`}
+          helper={`${filteredRecords.length} record(s)`}
           icon={Fuel}
         />
         <DashboardCard
@@ -304,14 +333,27 @@ export default function FuelRecords() {
             <h3 className="card-title">Fuel History</h3>
             <p className="card-subtitle">All recorded refills and linked bookings</p>
           </div>
-          <InputField
-            name="fuelEquipmentFilter"
-            as="select"
-            placeholder="All Equipment"
-            options={equipmentOptions}
-            value={equipmentFilter}
-            onChange={(e) => setEquipmentFilter(e.target.value)}
-          />
+          <div className="filter-bar">
+            <InputField
+              name="fuelTypeFilter"
+              as="select"
+              placeholder="All Vehicle Types"
+              options={EQUIPMENT_TYPES}
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value);
+                setEquipmentFilter('');
+              }}
+            />
+            <InputField
+              name="fuelEquipmentFilter"
+              as="select"
+              placeholder="All Equipment"
+              options={filteredEquipmentOptions}
+              value={equipmentFilter}
+              onChange={(e) => setEquipmentFilter(e.target.value)}
+            />
+          </div>
         </div>
         <DataTable
           columns={historyColumns}

@@ -3,6 +3,8 @@ import Modal from './Modal';
 import Button from './Button';
 import InputField from './InputField';
 import { ErrorBanner } from './StateMessage';
+import { useAuth } from '../context/AuthContext';
+import { ROLES } from '../config/roles';
 import { fieldsApi } from '../services/api';
 import {
   CROP_OPTIONS,
@@ -14,7 +16,7 @@ function getId(item) {
   return item?.id ?? item?._id ?? '';
 }
 
-function buildInitialForm(editingBooking) {
+function buildInitialForm(editingBooking, currentFarmer) {
   if (editingBooking) {
     return {
       farmer_id: String(editingBooking.farmer_id ?? editingBooking.farmer?.id ?? ''),
@@ -37,10 +39,13 @@ function buildInitialForm(editingBooking) {
     };
   }
   return {
-    farmer_id: '',
-    village_id: '',
+    farmer_id: currentFarmer ? String(getId(currentFarmer)) : '',
+    village_id: currentFarmer?.village_id ? String(currentFarmer.village_id) : '',
     field_id: '',
-    area_acres: '',
+    area_acres:
+      currentFarmer?.land_area !== undefined && currentFarmer?.land_area !== null
+        ? String(currentFarmer.land_area)
+        : '',
     equipment_type: 'tractor',
     crop: 'soybean',
     requested_date: '',
@@ -54,12 +59,14 @@ function BookingFormContent({
   editingBooking,
   farmers,
   villages,
+  isFarmer,
   submitting,
   apiError,
   onClearError,
   onSubmit,
 }) {
-  const [form, setForm] = useState(() => buildInitialForm(editingBooking));
+  const currentFarmer = isFarmer && farmers.length > 0 ? farmers[0] : null;
+  const [form, setForm] = useState(() => buildInitialForm(editingBooking, currentFarmer));
   const [fieldErrors, setFieldErrors] = useState({});
   const [savedFields, setSavedFields] = useState([]);
   const [fieldsLoading, setFieldsLoading] = useState(false);
@@ -249,13 +256,13 @@ function BookingFormContent({
           label="Farmer"
           name="farmer_id"
           as="select"
-          placeholder="Select farmer"
+          placeholder={isFarmer ? undefined : 'Select farmer'}
           options={farmerOptions}
           value={form.farmer_id}
           onChange={handleFarmerChange}
           error={fieldErrors.farmer_id}
           required
-          disabled={submitting}
+          disabled={submitting || isFarmer}
         />
         <InputField
           label="Village"
@@ -299,40 +306,59 @@ function BookingFormContent({
           disabled={submitting}
         />
 
-        <div className="form-field" style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <div style={{ flex: '1 1 110px' }}>
-            <InputField
-              label="Bigha"
-              name="bigha_input"
-              type="number"
-              min="0"
-              step="0.1"
-              value={bighaValue}
-              onChange={(e) => setBighaValue(e.target.value)}
-              placeholder="e.g. 12"
-              disabled={submitting}
-            />
+        <div
+          style={{
+            gridColumn: '1 / -1',
+            padding: 12,
+            borderRadius: 8,
+            border: '1px solid var(--color-border)',
+            background: 'var(--color-surface-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <div style={{ flex: '1 1 120px' }}>
+              <InputField
+                label="Bigha"
+                name="bigha_input"
+                type="number"
+                min="0"
+                step="0.1"
+                value={bighaValue}
+                onChange={(e) => setBighaValue(e.target.value)}
+                placeholder="e.g. 12"
+                disabled={submitting}
+              />
+            </div>
+            <div style={{ flex: '1 1 120px' }}>
+              <InputField
+                label="Bigha → Acre factor"
+                name="bigha_factor"
+                type="number"
+                min="0.01"
+                step="0.005"
+                value={bighaFactor}
+                onChange={(e) => setBighaFactor(e.target.value)}
+                disabled={submitting}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleConvertBigha}
+              disabled={submitting || !bighaValue}
+            >
+              Convert to Acres
+            </Button>
           </div>
-          <div style={{ flex: '0 1 120px' }}>
-            <InputField
-              label="Bigha → Acre factor"
-              name="bigha_factor"
-              type="number"
-              min="0.01"
-              step="0.005"
-              value={bighaFactor}
-              onChange={(e) => setBighaFactor(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          <Button type="button" variant="outline" size="sm" onClick={handleConvertBigha} disabled={submitting || !bighaValue}>
-            Convert to Acres
-          </Button>
+
           {form.farmer_id && (
-            <>
-              <div style={{ flex: '1 1 140px' }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div style={{ flex: '1 1 200px' }}>
                 <InputField
-                  label="Save field name"
+                  label="Save current area as field (optional)"
                   name="save_field_name"
                   value={newFieldName}
                   onChange={(e) => setNewFieldName(e.target.value)}
@@ -343,13 +369,12 @@ function BookingFormContent({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
                 onClick={handleSaveField}
                 disabled={submitting || savingField || !newFieldName.trim() || !(Number(form.area_acres) > 0)}
               >
                 {savingField ? 'Saving...' : 'Save Field'}
               </Button>
-            </>
+            </div>
           )}
         </div>
 
@@ -432,6 +457,8 @@ export default function BookingFormModal({
   onClose,
   onSubmit,
 }) {
+  const { role } = useAuth();
+  const isFarmer = role === ROLES.FARMER;
   return (
     <Modal
       isOpen={isOpen}
@@ -452,10 +479,11 @@ export default function BookingFormModal({
     >
       {isOpen && (
         <BookingFormContent
-          key={editingBooking ? getId(editingBooking) : 'new'}
+          key={`${editingBooking ? getId(editingBooking) : 'new'}-${isFarmer && farmers[0] ? getId(farmers[0]) : ''}`}
           editingBooking={editingBooking}
           farmers={farmers}
           villages={villages}
+          isFarmer={isFarmer}
           submitting={submitting}
           apiError={apiError}
           onClearError={onClearError}

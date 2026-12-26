@@ -7,7 +7,7 @@ import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
-import { billingApi, bookingsApi, toolRentalsApi } from '../services/api';
+import { billingApi, bookingsApi, notificationsApi, toolRentalsApi } from '../services/api';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -23,6 +23,9 @@ export default function Billing() {
   const [activeTab, setActiveTab] = useState('invoices');
   const [invoices, setInvoices] = useState([]);
   const [reminders, setReminders] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [sendingReminderId, setSendingReminderId] = useState(null);
+  const [retryingNotifId, setRetryingNotifId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -45,12 +48,14 @@ export default function Billing() {
     setLoading(true);
     setError('');
     try {
-      const [list, remList] = await Promise.all([
+      const [list, remList, notifList] = await Promise.all([
         billingApi.list(),
         billingApi.getReminders().catch(() => []),
+        notificationsApi.list({ limit: 50 }).catch(() => []),
       ]);
       setInvoices(list);
       setReminders(remList);
+      setNotifications(notifList);
     } catch (err) {
       setError(err?.message || 'Failed to load invoices.');
       setInvoices([]);
@@ -61,11 +66,16 @@ export default function Billing() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([billingApi.list(), billingApi.getReminders().catch(() => [])])
-      .then(([list, remList]) => {
+    Promise.all([
+      billingApi.list(),
+      billingApi.getReminders().catch(() => []),
+      notificationsApi.list({ limit: 50 }).catch(() => []),
+    ])
+      .then(([list, remList, notifList]) => {
         if (!active) return;
         setInvoices(list);
         setReminders(remList);
+        setNotifications(notifList);
       })
       .catch((err) => {
         if (!active) return;
@@ -222,6 +232,46 @@ export default function Billing() {
     ? selectedInvoice.jobs
     : [];
 
+  const handleSendReminder = async (invoiceId) => {
+    setSendingReminderId(invoiceId);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await notificationsApi.sendPaymentReminder(invoiceId);
+      setSuccess(
+        res?.status === 'skipped'
+          ? 'Reminder skipped: farmer has not opted in to WhatsApp.'
+          : res?.status === 'failed'
+          ? `Reminder failed: ${res.error_message || res.error_code || 'Check logs.'}`
+          : 'WhatsApp payment reminder processed (status saved below).'
+      );
+      await loadInvoices();
+    } catch (err) {
+      setError(err?.message || 'Failed to send payment reminder.');
+    } finally {
+      setSendingReminderId(null);
+    }
+  };
+
+  const handleRetryNotification = async (notifId) => {
+    setRetryingNotifId(notifId);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await notificationsApi.retry(notifId);
+      setSuccess(
+        res?.status === 'sent'
+          ? 'Notification retried and accepted by WhatsApp API (awaiting delivery).'
+          : `Retry finished with status: ${res?.status || 'failed'} (${res?.error_message || res?.error_code || ''}).`
+      );
+      await loadInvoices();
+    } catch (err) {
+      setError(err?.message || 'Failed to retry notification.');
+    } finally {
+      setRetryingNotifId(null);
+    }
+  };
+
   return (
     <div className="page">
       <PageHeader
@@ -292,11 +342,12 @@ export default function Billing() {
         />
       </section>
       ) : (
+      <>
       <section className="card">
         <div className="card-header">
           <div>
             <h3 className="card-title">Pending Payment Reminders</h3>
-            <p className="card-subtitle">Unpaid and partially paid invoices ordered by due date</p>
+            <p className="card-subtitle">Unpaid and partially paid invoices ordered by due date (max 1 WhatsApp reminder per invoice/day)</p>
           </div>
         </div>
         <DataTable
@@ -314,6 +365,20 @@ export default function Billing() {
               label: 'Balance Due',
               render: (r) => money(r.balance_amount),
             },
+            {
+              key: 'action',
+              label: 'Action',
+              render: (r) => (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={sendingReminderId === r.id}
+                  onClick={() => handleSendReminder(r.id)}
+                >
+                  {sendingReminderId === r.id ? 'Sending...' : 'Send WhatsApp'}
+                </Button>
+              ),
+            },
           ]}
           rows={reminders}
           loading={loading}
@@ -322,6 +387,67 @@ export default function Billing() {
           emptyDescription="All invoices are fully paid."
         />
       </section>
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">WhatsApp Notification Status</h3>
+            <p className="card-subtitle">Recent template messages, delivery webhook states, failures, and retries</p>
+          </div>
+        </div>
+        <DataTable
+          columns={[
+            { key: 'event_type', label: 'Event', render: (r) => String(r.event_type || '').replace(/_/g, ' ') },
+            { key: 'farmer_name', label: 'Farmer', render: (r) => r.farmer_name || '—' },
+            { key: 'recipient_phone', label: 'Phone', render: (r) => r.recipient_phone || '—' },
+            { key: 'language_code', label: 'Lang', render: (r) => String(r.language_code || 'hi').toUpperCase() },
+            {
+              key: 'status',
+              label: 'Status',
+              render: (r) => {
+                const st = String(r.status || 'pending').toLowerCase();
+                const variant =
+                  st === 'delivered' || st === 'read'
+                    ? 'success'
+                    : st === 'sent'
+                    ? 'info'
+                    : st === 'failed'
+                    ? 'danger'
+                    : 'warning';
+                return <StatusBadge status={st} variant={variant} />;
+              },
+            },
+            {
+              key: 'error_message',
+              label: 'Details / Failure Reason',
+              render: (r) => r.error_message || r.message_text || '—',
+            },
+            {
+              key: 'retry',
+              label: 'Action',
+              render: (r) =>
+                r.status === 'failed' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={retryingNotifId === r.id}
+                    onClick={() => handleRetryNotification(r.id)}
+                  >
+                    {retryingNotifId === r.id ? 'Retrying...' : 'Retry'}
+                  </Button>
+                ) : (
+                  '—'
+                ),
+            },
+          ]}
+          rows={notifications}
+          loading={loading}
+          emptyIcon={FileText}
+          emptyTitle="No WhatsApp notifications logged yet"
+          emptyDescription="Notifications appear here when bookings, assignments, invoices, reminders, or breakdowns occur."
+        />
+      </section>
+      </>
       )}
 
       <Modal

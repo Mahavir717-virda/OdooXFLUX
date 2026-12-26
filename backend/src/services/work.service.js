@@ -1,4 +1,6 @@
 import pool from '../config/db.js';
+import { generateBookingInvoice } from './billing.service.js';
+import { notifyFarmerEvent } from './whatsapp.service.js';
 
 const err = (message, statusCode = 409) =>
   Object.assign(new Error(message), { statusCode });
@@ -286,10 +288,58 @@ export async function completeWork(bookingId, userId) {
     }
 
     await c.query('COMMIT');
+
+    // Automatically generate invoice as soon as work is completed.
+    let invoice = null;
+    let invoice_error = null;
+    try {
+      invoice = await generateBookingInvoice(bookingId);
+    } catch (invErr) {
+      invoice_error = invErr?.message || 'Could not auto-generate invoice.';
+    }
+
     const finalLog = await getWorkLog(bookingId);
-    return followUpBooking
-      ? { ...finalLog, follow_up_booking: followUpBooking }
-      : finalLog;
+
+    // Event D: Notify farmer that work is completed and request confirmation (non-blocking).
+    try {
+      const bMeta = (
+        await pool.query(
+          `SELECT b.id, b.farmer_id, b.equipment_type, u.name AS farmer_name, u.phone
+           FROM bookings b
+           JOIN farmers f ON f.id = b.farmer_id
+           JOIN users u ON u.id = f.user_id
+           WHERE b.id = $1`,
+          [bookingId]
+        )
+      ).rows[0];
+      if (bMeta) {
+        const parts = [];
+        if (finalLog?.actual_area_acres != null) parts.push(`${finalLog.actual_area_acres} acres`);
+        if (finalLog?.actual_hours != null) parts.push(`${finalLog.actual_hours} hrs`);
+        await notifyFarmerEvent({
+          eventType: 'work_completion',
+          farmerId: bMeta.farmer_id,
+          bookingId: bMeta.id,
+          idempotencyKey: `work_completion:booking:${bMeta.id}`,
+          data: {
+            farmer_name: bMeta.farmer_name,
+            phone: bMeta.phone,
+            booking_id: bMeta.id,
+            equipment_type: bMeta.equipment_type,
+            completed_summary: parts.length ? parts.join(', ') : 'Completed',
+          },
+        });
+      }
+    } catch (notifErr) {
+      console.error('[WhatsApp] Work completion notification skipped:', notifErr?.message);
+    }
+
+    return {
+      ...finalLog,
+      ...(invoice ? { invoice } : {}),
+      ...(invoice_error ? { invoice_error } : {}),
+      ...(followUpBooking ? { follow_up_booking: followUpBooking } : {}),
+    };
   } catch (e) {
     await c.query('ROLLBACK');
     throw e;

@@ -268,3 +268,18 @@ export const emisApi = {
     );
   },
 };
+
+export const notificationsApi = {
+  list: async (params) => {
+    if (USE_MOCK_DATA) return [];
+    return unwrapList(await api.get(endpoints.notifications, { params }));
+  },
+  retry: async (id) => {
+    return unwrapData(await api.post(`${endpoints.notifications}/${id}/retry`));
+  },
+  sendPaymentReminder: async (invoiceId) => {
+    return unwrapData(
+      await api.post(`${endpoints.notifications}/reminders/${invoiceId}`)
+    );
+  },
+};

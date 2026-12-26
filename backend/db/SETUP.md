@@ -10,9 +10,10 @@ Run these SQL files **in exact order** against an empty PostgreSQL database (e.g
 4. `backend/db/migrations/004_finance_reporting.sql`
 5. `backend/db/migrations/005_stage4_features.sql`
 6. `backend/db/migrations/006_stabilization_fields.sql`
-7. `backend/db/seed.sql` *(demo data & bcrypt-hashed demo accounts)*
+7. `backend/db/migrations/007_whatsapp_notifications.sql`
+8. `backend/db/seed.sql` *(demo data & bcrypt-hashed demo accounts)*
 
-Migrations `002`–`006` use `IF NOT EXISTS` and can be safely re-run on existing databases without duplicate-table or duplicate-column errors.
+Migrations `002`–`007` use `IF NOT EXISTS` and can be safely re-run on existing databases without duplicate-table or duplicate-column errors.
 
 ### Using `psql`
 ```bash
@@ -22,6 +23,7 @@ psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/003_work_tools_
 psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/004_finance_reporting.sql
 psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/005_stage4_features.sql
 psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/006_stabilization_fields.sql
+psql -U postgres -d dharti_agri_rentals -f backend/db/migrations/007_whatsapp_notifications.sql
 psql -U postgres -d dharti_agri_rentals -f backend/db/seed.sql
 ```
 
