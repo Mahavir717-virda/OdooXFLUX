@@ -303,7 +303,10 @@ export async function completeWork(bookingId, userId) {
     let invoice = null;
     let invoice_error = null;
     try {
-      invoice = await generateBookingInvoice(bookingId);
+      invoice = await generateBookingInvoice(bookingId, {
+        auto_generated: true,
+        performed_by: userId,
+      });
     } catch (invErr) {
       invoice_error = invErr?.message || 'Could not auto-generate invoice.';
     }
@@ -358,12 +361,26 @@ export async function completeWork(bookingId, userId) {
   }
 }
 
-export async function confirmWork(bookingId) {
+export async function confirmWork(bookingId, userId = null) {
   const r = await pool.query(
     'UPDATE work_logs SET farmer_confirmed=true WHERE booking_id=$1 AND completed_at IS NOT NULL RETURNING *',
     [bookingId]
   );
-  return r.rows[0] || null;
+  const confirmed = r.rows[0] || null;
+  if (!confirmed) return null;
+
+  // Automatically generate invoice on confirmation if not already created during completion.
+  let invoice = null;
+  try {
+    invoice = await generateBookingInvoice(bookingId, {
+      auto_generated: true,
+      performed_by: userId,
+    });
+  } catch {
+    // Already exists or missing billing data — safe to skip
+  }
+
+  return invoice ? { ...confirmed, invoice } : confirmed;
 }
 
 export async function farmerOwnsBooking(bookingId, userId) {

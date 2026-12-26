@@ -69,8 +69,8 @@ export async function registerUser({ name, email, phone, password, role, village
 
 export async function loginUser({ email, phone, password }) {
   const query = email
-    ? 'SELECT id, name, email, phone, password, role, created_at FROM users WHERE email = $1'
-    : 'SELECT id, name, email, phone, password, role, created_at FROM users WHERE phone = $1';
+    ? 'SELECT id, name, email, phone, password, role, COALESCE(is_active, TRUE) AS is_active, created_at FROM users WHERE email = $1'
+    : 'SELECT id, name, email, phone, password, role, COALESCE(is_active, TRUE) AS is_active, created_at FROM users WHERE phone = $1';
 
   const identifier = email || phone;
   const result = await pool.query(query, [identifier]);
@@ -82,6 +82,12 @@ export async function loginUser({ email, phone, password }) {
   }
 
   const user = result.rows[0];
+  if (!user.is_active) {
+    const error = new Error('Your account has been deactivated. Contact the administrator.');
+    error.statusCode = 403;
+    throw error;
+  }
+
   const isMatch = await bcrypt.compare(password, user.password);
 
   if (!isMatch) {

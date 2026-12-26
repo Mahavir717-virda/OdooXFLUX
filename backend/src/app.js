@@ -22,6 +22,7 @@ import billingRoutes from './routes/billing.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import reportRoutes from './routes/report.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
+import settingsRoutes from './routes/settings.routes.js';
 import voiceTestRoutes from './voice/voice-test.routes.js';
 
 const app = express();
@@ -113,6 +114,7 @@ app.use('/api/v1/billing', billingRoutes);
 app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
+app.use('/api/v1/settings', settingsRoutes);
 if (process.env.NODE_ENV !== 'production') {
   app.use('/api/v1/voice/test', voiceTestRoutes);
 }

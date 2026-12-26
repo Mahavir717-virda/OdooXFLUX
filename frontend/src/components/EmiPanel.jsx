@@ -11,7 +11,12 @@ import { emisApi, equipmentApi } from '../services/api';
 const EMPTY_FORM = {
   equipment_id: '',
   lender_name: '',
+  loan_reference: '',
+  original_loan_amount: '',
+  total_installments: '',
   emi_amount: '',
+  principal_amount: '',
+  interest_amount: '',
   due_date: '',
 };
 
@@ -215,6 +220,34 @@ export default function EmiPanel() {
               disabled={saving}
             />
             <InputField
+              label="Loan Reference"
+              name="loan_reference"
+              value={form.loan_reference}
+              onChange={(e) => setForm((p) => ({ ...p, loan_reference: e.target.value }))}
+              placeholder="e.g. LN-2026-001"
+              disabled={saving}
+            />
+            <InputField
+              label="Original Loan Amount (₹)"
+              name="original_loan_amount"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.original_loan_amount}
+              onChange={(e) => setForm((p) => ({ ...p, original_loan_amount: e.target.value }))}
+              disabled={saving}
+            />
+            <InputField
+              label="Total Installments"
+              name="total_installments"
+              type="number"
+              min="1"
+              step="1"
+              value={form.total_installments}
+              onChange={(e) => setForm((p) => ({ ...p, total_installments: e.target.value }))}
+              disabled={saving}
+            />
+            <InputField
               label="EMI Amount (₹)"
               name="emi_amount"
               type="number"
@@ -223,6 +256,26 @@ export default function EmiPanel() {
               value={form.emi_amount}
               onChange={(e) => setForm((p) => ({ ...p, emi_amount: e.target.value }))}
               required
+              disabled={saving}
+            />
+            <InputField
+              label="Principal Portion (₹)"
+              name="principal_amount"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.principal_amount}
+              onChange={(e) => setForm((p) => ({ ...p, principal_amount: e.target.value }))}
+              disabled={saving}
+            />
+            <InputField
+              label="Interest Portion (₹)"
+              name="interest_amount"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.interest_amount}
+              onChange={(e) => setForm((p) => ({ ...p, interest_amount: e.target.value }))}
               disabled={saving}
             />
             <InputField

@@ -11,9 +11,9 @@ import {
   CreditCard,
   BarChart3,
   Settings,
-  Sprout,
   X,
 } from 'lucide-react';
+import dhartiLogo from '../assets/dharti-logo.png';
 import { useAuth } from '../context/AuthContext';
 import { canAccessRoute, ROLES } from '../config/roles';
 
@@ -84,8 +84,16 @@ export default function Sidebar({ isOpen, onClose }) {
       <aside className={`sidebar ${isOpen ? 'open' : ''}`} aria-label="Main navigation">
         <div className="sidebar-header">
           <div className="sidebar-brand">
-            <div className="sidebar-brand-icon" aria-hidden="true">
-              <Sprout size={20} />
+            <div
+              className="sidebar-brand-icon"
+              aria-hidden="true"
+              style={{ background: '#ffffff', padding: 2, overflow: 'hidden' }}
+            >
+              <img
+                src={dhartiLogo}
+                alt="Dharti Agri Rentals"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
             </div>
             <div className="sidebar-brand-text">
               <span className="sidebar-brand-name">Dharti Agri</span>

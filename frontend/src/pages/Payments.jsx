@@ -1,13 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CreditCard, Plus, RefreshCw } from 'lucide-react';
+import {
+  AlertTriangle,
+  Banknote,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  Download,
+  Eye,
+  IndianRupee,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
+import DashboardCard from '../components/DashboardCard';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
-import { billingApi, paymentsApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { ROLES } from '../config/roles';
+import { billingApi, farmersApi, paymentsApi, villagesApi } from '../services/api';
+import { downloadInvoiceElementPdf } from '../utils/invoicePdf';
+import dhartiLogo from '../assets/dharti-logo.png';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -15,64 +35,147 @@ function getId(item) {
 
 function money(val) {
   const num = Number(val ?? 0);
-  return Number.isNaN(num) ? '₹0.00' : `₹${num.toFixed(2)}`;
+  return Number.isNaN(num)
+    ? '₹0.00'
+    : `₹${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatDate(val) {
+  if (!val) return '—';
+  return String(val).slice(0, 10);
 }
 
 const EMPTY_FORM = {
+  farmer_key: '',
   invoice_id: '',
   amount: '',
   payment_method: 'cash',
   transaction_reference: '',
   payment_date: '',
+  notes: '',
 };
 
 export default function Payments() {
+  const { role } = useAuth();
+  const isAdmin = role === ROLES.ADMIN;
+
   const [activeTab, setActiveTab] = useState('history');
+  const [summary, setSummary] = useState({
+    total_collected: 0,
+    today_collections: 0,
+    cash_collections: 0,
+    upi_collections: 0,
+    pending_amount: 0,
+    partially_paid_invoices: 0,
+  });
   const [payments, setPayments] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [dues, setDues] = useState([]);
+  const [reminderLogs, setReminderLogs] = useState([]);
+  const [villages, setVillages] = useState([]);
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [methodFilter, setMethodFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [villageFilter, setVillageFilter] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  // Record Payment modal
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Payment detail & receipt modal
+  const [selectedPayment, setSelectedPayment] = useState(null);
+  const [noteText, setNoteText] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [downloadingReceipt, setDownloadingReceipt] = useState(false);
+
+  // Reversal modal (Admin only)
+  const [reversingPayment, setReversingPayment] = useState(null);
+  const [reversalReason, setReversalReason] = useState('');
+  const [reversalError, setReversalError] = useState('');
+  const [reversing, setReversing] = useState(false);
+
+  // Farmer history modal
+  const [farmerModal, setFarmerModal] = useState(null);
+  const [farmerPayments, setFarmerPayments] = useState([]);
+
+  // Edit Farmer Details modal (Admin only — never modifies financial records)
+  const [editingFarmer, setEditingFarmer] = useState(null);
+  const [farmerForm, setFarmerForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    village_id: '',
+    address: '',
+  });
+  const [farmerFormError, setFarmerFormError] = useState('');
+  const [savingFarmer, setSavingFarmer] = useState(false);
+
+  const buildFilterParams = useCallback(() => {
+    const params = {};
+    if (search.trim()) params.search = search.trim();
+    if (methodFilter) params.payment_method = methodFilter;
+    if (statusFilter) params.verification_status = statusFilter;
+    if (dateFilter) params.payment_date = dateFilter;
+    if (villageFilter) params.village_id = villageFilter;
+    return params;
+  }, [search, methodFilter, statusFilter, dateFilter, villageFilter]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [payList, invList, dueList] = await Promise.all([
-        paymentsApi.list(),
+      const params = buildFilterParams();
+      const [sum, payList, invList, dueList, remList, vList] = await Promise.all([
+        paymentsApi.getSummary().catch(() => null),
+        paymentsApi.list(params),
         billingApi.list().catch(() => []),
         paymentsApi.getOutstandingDues().catch(() => []),
+        paymentsApi.getReminderHistory().catch(() => []),
+        villagesApi.list().catch(() => []),
       ]);
+      if (sum) setSummary(sum);
       setPayments(payList);
       setInvoices(invList);
       setDues(dueList);
+      setReminderLogs(remList);
+      setVillages(vList);
     } catch (err) {
       setError(err?.message || 'Failed to load payment records.');
       setPayments([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [buildFilterParams]);
 
   useEffect(() => {
     let active = true;
+    const params = buildFilterParams();
     Promise.all([
-      paymentsApi.list(),
+      paymentsApi.getSummary().catch(() => null),
+      paymentsApi.list(params),
       billingApi.list().catch(() => []),
       paymentsApi.getOutstandingDues().catch(() => []),
+      paymentsApi.getReminderHistory().catch(() => []),
+      villagesApi.list().catch(() => []),
     ])
-      .then(([payList, invList, dueList]) => {
+      .then(([sum, payList, invList, dueList, remList, vList]) => {
         if (!active) return;
+        if (sum) setSummary(sum);
         setPayments(payList);
         setInvoices(invList);
         setDues(dueList);
+        setReminderLogs(remList);
+        setVillages(vList);
       })
       .catch((err) => {
         if (!active) return;
@@ -85,37 +188,63 @@ export default function Payments() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [buildFilterParams]);
 
-  const partialInvoices = useMemo(
-    () =>
-      invoices.filter((inv) => String(inv.status || '').toLowerCase() === 'partial'),
-    [invoices]
-  );
-  const paidInvoices = useMemo(
-    () =>
-      invoices.filter((inv) => String(inv.status || '').toLowerCase() === 'paid'),
-    [invoices]
-  );
-  const unpaidInvoices = useMemo(
+  // Open invoices grouped for 2-step Farmer -> Invoice workflow
+  const openInvoices = useMemo(
     () =>
       invoices.filter((inv) => {
         const s = String(inv.status || '').toLowerCase();
-        return s === 'unpaid' || s === 'overdue';
+        const bal =
+          Number(inv.balance_amount ?? Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0));
+        return s !== 'paid' && s !== 'cancelled' && s !== 'draft' && bal > 0;
       }),
     [invoices]
+  );
+
+  const farmerOptions = useMemo(() => {
+    const map = new Map();
+    openInvoices.forEach((inv) => {
+      const name = inv.farmer_name || 'Farmer';
+      const key = String(inv.farmer_id ?? name);
+      if (!map.has(key)) {
+        map.set(key, { value: key, label: name });
+      }
+    });
+    return Array.from(map.values());
+  }, [openInvoices]);
+
+  const farmerInvoices = useMemo(() => {
+    if (!form.farmer_key) return [];
+    return openInvoices.filter(
+      (inv) => String(inv.farmer_id ?? inv.farmer_name ?? 'Farmer') === form.farmer_key
+    );
+  }, [openInvoices, form.farmer_key]);
+
+  const selectedFormInvoice = useMemo(
+    () => openInvoices.find((inv) => String(getId(inv)) === String(form.invoice_id)) || null,
+    [openInvoices, form.invoice_id]
   );
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
+    if (!form.farmer_key) errors.farmer_key = 'Select a farmer.';
     if (!form.invoice_id) errors.invoice_id = 'Select an invoice.';
-    if (form.amount === '' || Number(form.amount) <= 0) {
+    const maxBalance = Number(
+      selectedFormInvoice?.balance_amount ??
+        Number(selectedFormInvoice?.total_amount ?? 0) -
+          Number(selectedFormInvoice?.paid_amount ?? 0)
+    );
+    const amt = Number(form.amount);
+    if (form.amount === '' || !Number.isFinite(amt) || amt <= 0) {
       errors.amount = 'Enter a payment amount greater than 0.';
+    } else if (selectedFormInvoice && amt > maxBalance) {
+      errors.amount = `Amount cannot exceed remaining balance (${money(maxBalance)}).`;
     }
     if (!form.payment_date) errors.payment_date = 'Select payment date.';
-    if (String(form.payment_method).toLowerCase() === 'upi' && !form.transaction_reference.trim()) {
-      errors.transaction_reference = 'Transaction ID is required for UPI payments.';
+    if (form.payment_method === 'upi' && !form.transaction_reference.trim()) {
+      errors.transaction_reference = 'UPI UTR / transaction reference is required.';
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -124,14 +253,21 @@ export default function Payments() {
     setFormError('');
     setSuccess('');
     try {
+      const idempotencyKey = `pay-${form.invoice_id}-${amt}-${form.payment_date}-${Date.now()}`;
       await paymentsApi.create({
         invoice_id: form.invoice_id,
-        amount: Number(form.amount),
+        amount: amt,
         payment_method: form.payment_method,
         transaction_reference: form.transaction_reference.trim() || undefined,
         payment_date: form.payment_date,
+        notes: form.notes.trim() || undefined,
+        idempotency_key: idempotencyKey,
       });
-      setSuccess('Payment recorded and invoice balances refreshed.');
+      setSuccess(
+        form.payment_method === 'upi'
+          ? 'UPI payment recorded as Pending Verification. Invoice balance updated.'
+          : 'Cash payment recorded and invoice balance updated.'
+      );
       setFormOpen(false);
       await loadData();
     } catch (err) {
@@ -141,120 +277,342 @@ export default function Payments() {
     }
   };
 
-  const openInvoiceOptions = invoices
-    .filter((inv) => String(inv.status || '').toLowerCase() !== 'paid')
-    .map((inv) => {
-      const num = inv.invoice_number || inv.invoiceNo || `#${getId(inv)}`;
-      const balance =
-        inv.balance_amount ??
-        inv.outstanding_amount ??
-        Number(inv.total_amount ?? inv.total ?? 0) -
-          Number(inv.paid_amount ?? inv.amount_paid ?? 0);
-      return {
-        value: String(getId(inv)),
-        label: `${num} — ${inv.farmer_name || 'Farmer'} (Due: ₹${Number(balance).toFixed(2)})`,
-      };
+  const openDetails = (row) => {
+    setSelectedPayment(row);
+    setNoteText(row.notes || '');
+  };
+
+  const handleVerify = async (row) => {
+    setError('');
+    setSuccess('');
+    try {
+      const updated = await paymentsApi.verify(getId(row));
+      setSuccess(`UPI payment ${row.receipt_number || `#${getId(row)}`} verified.`);
+      if (selectedPayment && getId(selectedPayment) === getId(row)) {
+        setSelectedPayment(updated);
+      }
+      await loadData();
+    } catch (err) {
+      setError(err?.message || 'Failed to verify payment.');
+    }
+  };
+
+  const handleSaveNotes = async () => {
+    if (!selectedPayment) return;
+    setSavingNote(true);
+    setError('');
+    try {
+      const updated = await paymentsApi.updateNotes(getId(selectedPayment), noteText);
+      setSelectedPayment(updated);
+      setSuccess('Payment notes updated.');
+      await loadData();
+    } catch (err) {
+      setError(err?.message || 'Failed to update notes.');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleReverse = async (e) => {
+    e.preventDefault();
+    if (!reversingPayment) return;
+    if (reversalReason.trim().length < 5) {
+      setReversalError('Provide a reversal reason (at least 5 characters).');
+      return;
+    }
+    setReversing(true);
+    setReversalError('');
+    try {
+      await paymentsApi.reverse(getId(reversingPayment), reversalReason.trim());
+      setSuccess('Payment reversed and invoice balance restored.');
+      setReversingPayment(null);
+      setReversalReason('');
+      if (selectedPayment && getId(selectedPayment) === getId(reversingPayment)) {
+        setSelectedPayment(null);
+      }
+      await loadData();
+    } catch (err) {
+      setReversalError(err?.message || 'Failed to reverse payment.');
+    } finally {
+      setReversing(false);
+    }
+  };
+
+  const handleDownloadReceipt = async () => {
+    if (!selectedPayment) return;
+    setDownloadingReceipt(true);
+    try {
+      const el = document.getElementById('rcp-sheet-print');
+      await downloadInvoiceElementPdf(
+        el,
+        `${selectedPayment.receipt_number || `RCP-${getId(selectedPayment)}`}.pdf`
+      );
+    } catch (err) {
+      setError(err?.message || 'Failed to download receipt PDF.');
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  const handleCopyReminder = async (row) => {
+    const farmer = row.farmer_name || row.name || 'Farmer';
+    const amount = money(row.outstanding_amount ?? row.total_due);
+    const msg = `Namaste ${farmer}, gentle reminder from Dharti Agri Rentals: your pending balance is ${amount}. Please pay via Cash or UPI. Thank you!`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      const matchingInv = openInvoices.find(
+        (i) =>
+          String(i.farmer_id) === String(row.farmer_id) ||
+          i.farmer_name === farmer
+      );
+      if (matchingInv && row.farmer_id) {
+        await paymentsApi.logReminder({
+          invoice_id: getId(matchingInv),
+          farmer_id: row.farmer_id,
+          channel: 'copy_share',
+          delivery_status: 'copied',
+          message_text: msg,
+        }).catch(() => null);
+      }
+      setSuccess(`Reminder message copied for ${farmer}. Paste it in WhatsApp or SMS to share.`);
+      await loadData();
+    } catch {
+      setError('Could not copy reminder message to clipboard.');
+    }
+  };
+
+  const openFarmerHistory = async (row) => {
+    setFarmerModal(row);
+    try {
+      const hist = row.farmer_id
+        ? await paymentsApi.listByFarmer(row.farmer_id)
+        : payments.filter((p) => p.farmer_name === (row.farmer_name || row.name));
+      setFarmerPayments(hist);
+    } catch {
+      setFarmerPayments([]);
+    }
+  };
+
+  const openEditFarmer = async (row) => {
+    setFarmerFormError('');
+    const targetName = row.farmer_name || row.name || '';
+    const targetId = row.farmer_id;
+    let profile = null;
+    try {
+      if (targetId) {
+        profile = await farmersApi.getById(targetId);
+      }
+      if (!profile) {
+        const list = await farmersApi.list();
+        profile = list.find(
+          (f) =>
+            (targetId && String(f.id) === String(targetId)) ||
+            String(f.name || '').toLowerCase() === targetName.toLowerCase()
+        );
+      }
+    } catch {
+      profile = null;
+    }
+
+    if (!profile && !targetId) {
+      setError('Could not find farmer profile to edit.');
+      return;
+    }
+
+    setEditingFarmer(profile || { id: targetId, name: targetName });
+    setFarmerForm({
+      name: profile?.name || targetName,
+      phone: profile?.phone || row.farmer_phone || row.phone || '',
+      email: profile?.email || '',
+      village_id: profile?.village_id ? String(profile.village_id) : row.village_id ? String(row.village_id) : '',
+      address: profile?.address || '',
     });
+  };
+
+  const handleSaveFarmerDetails = async (e) => {
+    e.preventDefault();
+    if (!editingFarmer?.id) return;
+    if (farmerForm.name.trim().length < 2) {
+      setFarmerFormError('Farmer name is required (minimum 2 characters).');
+      return;
+    }
+    const cleanPhone = farmerForm.phone.trim().replace(/\D/g, '');
+    if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setFarmerFormError('Enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    if (
+      farmerForm.email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(farmerForm.email.trim())
+    ) {
+      setFarmerFormError('Enter a valid email address.');
+      return;
+    }
+    setSavingFarmer(true);
+    setFarmerFormError('');
+    try {
+      const updated = await farmersApi.update(editingFarmer.id, {
+        name: farmerForm.name.trim(),
+        phone: farmerForm.phone.trim(),
+        email: farmerForm.email.trim() || undefined,
+        village_id: farmerForm.village_id || null,
+        address: farmerForm.address.trim() || null,
+      });
+      setSuccess(
+        `Farmer details updated for ${updated?.name || farmerForm.name.trim()}. Previous payment history remains unchanged.`
+      );
+      if (selectedPayment && String(selectedPayment.farmer_id) === String(editingFarmer.id)) {
+        setSelectedPayment((prev) => ({
+          ...prev,
+          farmer_name: updated?.name || farmerForm.name.trim(),
+          farmer_phone: updated?.phone || farmerForm.phone.trim(),
+          village_name: updated?.village_name || prev.village_name,
+        }));
+      }
+      setEditingFarmer(null);
+      await loadData();
+    } catch (err) {
+      setFarmerFormError(err?.message || 'Failed to update farmer details.');
+    } finally {
+      setSavingFarmer(false);
+    }
+  };
+
+  const clearFilters = () => {
+    setSearch('');
+    setMethodFilter('');
+    setStatusFilter('');
+    setDateFilter('');
+    setVillageFilter('');
+  };
 
   const paymentColumns = [
     {
       key: 'receipt',
-      label: 'Receipt #',
-      render: (row) => row.receipt_number || row.receiptNo || `#${getId(row)}`,
+      label: 'Payment ID',
+      render: (row) => <b>{row.receipt_number || `RCP-${getId(row)}`}</b>,
+    },
+    {
+      key: 'farmer',
+      label: 'Farmer',
+      render: (row) => row.farmer_name || '—',
     },
     {
       key: 'invoice',
       label: 'Invoice #',
-      render: (row) => row.invoice_number || row.invoiceNo || row.invoice_id || '—',
-    },
-    {
-      key: 'farmer',
-      label: 'Farmer',
-      render: (row) => row.farmer_name || row.farmer?.name || '—',
-    },
-    {
-      key: 'payment_method',
-      label: 'Method',
-      render: (row) => String(row.payment_method || row.method || '—').toUpperCase(),
-    },
-    {
-      key: 'transaction_reference',
-      label: 'Reference',
-      render: (row) => row.transaction_reference || '—',
+      render: (row) => row.invoice_number || `INV-${row.invoice_id}`,
     },
     {
       key: 'payment_date',
       label: 'Date',
-      render: (row) =>
-        row.payment_date ? String(row.payment_date).slice(0, 10) : '—',
+      render: (row) => formatDate(row.payment_date),
     },
     {
       key: 'amount',
       label: 'Amount',
-      render: (row) => money(row.amount),
-    },
-  ];
-
-  const invoiceColumns = [
-    {
-      key: 'invoice_number',
-      label: 'Invoice #',
-      render: (row) => row.invoice_number || row.invoiceNo || `#${getId(row)}`,
+      render: (row) => <b>{money(row.amount)}</b>,
     },
     {
-      key: 'farmer',
-      label: 'Farmer',
-      render: (row) => row.farmer_name || row.farmer?.name || '—',
+      key: 'payment_method',
+      label: 'Method',
+      render: (row) => String(row.payment_method || '—').toUpperCase(),
     },
     {
-      key: 'total_amount',
-      label: 'Total',
-      render: (row) => money(row.total_amount ?? row.total),
+      key: 'reference',
+      label: 'Reference',
+      render: (row) => row.transaction_reference || row.transaction_id || '—',
     },
     {
-      key: 'paid_amount',
-      label: 'Paid',
-      render: (row) => money(row.paid_amount ?? row.amount_paid ?? 0),
+      key: 'recorded_by',
+      label: 'Recorded By',
+      render: (row) => row.recorded_by_name || 'Admin',
     },
     {
-      key: 'balance',
-      label: 'Outstanding',
+      key: 'verification_status',
+      label: 'Verification',
       render: (row) => {
-        const balance =
-          row.balance_amount ??
-          row.outstanding_amount ??
-          Number(row.total_amount ?? row.total ?? 0) -
-            Number(row.paid_amount ?? row.amount_paid ?? 0);
-        return money(balance);
+        const st = String(row.verification_status || 'verified').toLowerCase();
+        const label =
+          st === 'pending_verification'
+            ? 'Pending UPI'
+            : st === 'reversed'
+            ? 'Reversed'
+            : 'Verified';
+        return <StatusBadge status={label} />;
       },
     },
     {
-      key: 'status',
-      label: 'Status',
-      render: (row) => <StatusBadge status={row.status || 'Unpaid'} />,
+      key: 'actions',
+      label: 'Actions',
+      render: (row) => {
+        const st = String(row.verification_status || 'verified').toLowerCase();
+        return (
+          <div className="row-actions">
+            <Button variant="outline" size="sm" icon={Eye} onClick={() => openDetails(row)}>
+              View
+            </Button>
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={Pencil}
+                onClick={() => openEditFarmer(row)}
+                title="Edit Farmer Details"
+              >
+                Edit
+              </Button>
+            )}
+            {isAdmin && st === 'pending_verification' && (
+              <Button variant="secondary" size="sm" icon={ShieldCheck} onClick={() => handleVerify(row)}>
+                Verify
+              </Button>
+            )}
+            {isAdmin && st !== 'reversed' && (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={RotateCcw}
+                onClick={() => {
+                  setReversingPayment(row);
+                  setReversalReason('');
+                  setReversalError('');
+                }}
+              >
+                Reverse
+              </Button>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
   const dueColumns = [
+    { key: 'farmer', label: 'Farmer', render: (r) => <b>{r.farmer_name || r.name || '—'}</b> },
+    { key: 'village', label: 'Village', render: (r) => r.village_name || '—' },
+    { key: 'total_invoiced', label: 'Total Invoiced', render: (r) => money(r.total_invoiced ?? r.outstanding_amount) },
+    { key: 'total_paid', label: 'Total Paid', render: (r) => money(r.total_paid ?? 0) },
+    { key: 'outstanding_amount', label: 'Balance', render: (r) => <b>{money(r.outstanding_amount ?? r.total_due)}</b> },
+    { key: 'oldest', label: 'Oldest Pending', render: (r) => formatDate(r.oldest_pending_invoice) },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.payment_status || 'unpaid'} /> },
     {
-      key: 'farmer',
-      label: 'Farmer',
-      render: (row) => row.farmer_name || row.name || '—',
-    },
-    {
-      key: 'village',
-      label: 'Village',
-      render: (row) => row.village_name || '—',
-    },
-    {
-      key: 'unpaid_invoices',
-      label: 'Open Invoices',
-      render: (row) => row.unpaid_invoices ?? row.invoice_count ?? '—',
-    },
-    {
-      key: 'outstanding_amount',
-      label: 'Total Due',
-      render: (row) => money(row.outstanding_amount ?? row.total_due),
+      key: 'actions',
+      label: 'Actions',
+      render: (r) => (
+        <div className="row-actions">
+          <Button variant="outline" size="sm" icon={Eye} onClick={() => openFarmerHistory(r)}>
+            History
+          </Button>
+          {isAdmin && (
+            <Button variant="outline" size="sm" icon={Pencil} onClick={() => openEditFarmer(r)}>
+              Edit Farmer Details
+            </Button>
+          )}
+          <Button variant="outline" size="sm" icon={Copy} onClick={() => handleCopyReminder(r)}>
+            Copy Reminder
+          </Button>
+        </div>
+      ),
     },
   ];
 
@@ -262,7 +620,7 @@ export default function Payments() {
     <div className="page">
       <PageHeader
         title="Payments"
-        description="Record cash and UPI collections, inspect partial payments, and track farmer dues."
+        description="Record Cash & UPI collections, verify UTR references, issue receipts, and track outstanding dues."
         actions={
           <>
             <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
@@ -290,97 +648,132 @@ export default function Payments() {
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadData} />}
 
+      {/* 6 Summary KPI Cards */}
+      <div className="stats-grid kpis-gradient" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+        <DashboardCard title="Total Collected" value={money(summary.total_collected)} helper="Excludes reversals" icon={IndianRupee} />
+        <DashboardCard title="Today's Collections" value={money(summary.today_collections)} helper="Received today" icon={CheckCircle2} />
+        <DashboardCard title="Cash Collections" value={money(summary.cash_collections)} helper="Verified cash" icon={Banknote} />
+        <DashboardCard title="UPI Collections" value={money(summary.upi_collections)} helper="Recorded UPI" icon={Smartphone} />
+        <DashboardCard title="Pending Amount" value={money(summary.pending_amount)} helper="Unpaid invoice balance" icon={CreditCard} />
+        <DashboardCard title="Partially Paid" value={summary.partially_paid_invoices ?? 0} helper="Open partial invoices" icon={AlertTriangle} />
+      </div>
+
       <div className="tabs" role="tablist">
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`}
-          onClick={() => setActiveTab('history')}
-        >
+        <button type="button" className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`} onClick={() => setActiveTab('history')}>
           Payment History ({payments.length})
         </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === 'partial' ? 'active' : ''}`}
-          onClick={() => setActiveTab('partial')}
-        >
-          Partial ({partialInvoices.length})
+        <button type="button" className={`tab-btn ${activeTab === 'dues' ? 'active' : ''}`} onClick={() => setActiveTab('dues')}>
+          Farmer Outstanding Dues ({dues.length})
         </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === 'paid' ? 'active' : ''}`}
-          onClick={() => setActiveTab('paid')}
-        >
-          Fully Paid ({paidInvoices.length})
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === 'unpaid' ? 'active' : ''}`}
-          onClick={() => setActiveTab('unpaid')}
-        >
-          Unpaid ({unpaidInvoices.length})
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === 'dues' ? 'active' : ''}`}
-          onClick={() => setActiveTab('dues')}
-        >
-          Outstanding Dues ({dues.length})
+        <button type="button" className={`tab-btn ${activeTab === 'reminders' ? 'active' : ''}`} onClick={() => setActiveTab('reminders')}>
+          Reminder History ({reminderLogs.length})
         </button>
       </div>
 
-      <section className="card">
-        {activeTab === 'history' && (
+      {activeTab === 'history' && (
+        <section className="card">
+          <div className="card-header">
+            <div className="filter-bar" style={{ width: '100%' }}>
+              <InputField
+                name="searchPay"
+                placeholder="Search farmer, receipt #, invoice #, or UTR..."
+                className="filter-search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <InputField
+                name="methodFilter"
+                as="select"
+                placeholder="All Methods"
+                options={[
+                  { value: 'cash', label: 'Cash' },
+                  { value: 'upi', label: 'UPI' },
+                ]}
+                value={methodFilter}
+                onChange={(e) => setMethodFilter(e.target.value)}
+              />
+              <InputField
+                name="verifyFilter"
+                as="select"
+                placeholder="All Statuses"
+                options={[
+                  { value: 'verified', label: 'Verified' },
+                  { value: 'pending_verification', label: 'Pending UPI' },
+                  { value: 'reversed', label: 'Reversed' },
+                ]}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              />
+              <InputField
+                name="villageFilter"
+                as="select"
+                placeholder="All Villages"
+                options={villages.map((v) => ({ value: String(getId(v)), label: v.name }))}
+                value={villageFilter}
+                onChange={(e) => setVillageFilter(e.target.value)}
+              />
+              <InputField
+                name="dateFilter"
+                type="date"
+                aria-label="Payment date"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+              />
+              {(search || methodFilter || statusFilter || villageFilter || dateFilter) && (
+                <Button variant="ghost" size="sm" onClick={clearFilters}>
+                  Clear
+                </Button>
+              )}
+            </div>
+          </div>
           <DataTable
             columns={paymentColumns}
             rows={payments}
             loading={loading}
             emptyIcon={CreditCard}
-            emptyTitle="No payment history"
-            emptyDescription="Recorded cash and UPI collections will appear here."
+            emptyTitle="No payment records"
+            emptyDescription="Record cash or UPI payments to see transaction history here."
           />
-        )}
-        {activeTab === 'partial' && (
-          <DataTable
-            columns={invoiceColumns}
-            rows={partialInvoices}
-            loading={loading}
-            emptyIcon={CreditCard}
-            emptyTitle="No partially paid invoices"
-          />
-        )}
-        {activeTab === 'paid' && (
-          <DataTable
-            columns={invoiceColumns}
-            rows={paidInvoices}
-            loading={loading}
-            emptyIcon={CreditCard}
-            emptyTitle="No fully paid invoices"
-          />
-        )}
-        {activeTab === 'unpaid' && (
-          <DataTable
-            columns={invoiceColumns}
-            rows={unpaidInvoices}
-            loading={loading}
-            emptyIcon={CreditCard}
-            emptyTitle="No unpaid invoices"
-          />
-        )}
-        {activeTab === 'dues' && (
+        </section>
+      )}
+
+      {activeTab === 'dues' && (
+        <section className="card">
           <DataTable
             columns={dueColumns}
             rows={dues}
             loading={loading}
             emptyIcon={CreditCard}
             emptyTitle="No outstanding farmer dues"
+            emptyDescription="All finalized invoices are fully settled."
           />
-        )}
-      </section>
+        </section>
+      )}
 
+      {activeTab === 'reminders' && (
+        <section className="card">
+          <DataTable
+            columns={[
+              { key: 'created_at', label: 'Date', render: (r) => formatDate(r.created_at) },
+              { key: 'farmer_name', label: 'Farmer', render: (r) => r.farmer_name || '—' },
+              { key: 'invoice_number', label: 'Invoice #', render: (r) => r.invoice_number || `#${r.invoice_id}` },
+              { key: 'channel', label: 'Channel', render: (r) => String(r.channel || '').replace(/_/g, ' ').toUpperCase() },
+              { key: 'delivery_status', label: 'Status', render: (r) => <StatusBadge status={r.delivery_status || 'copied'} /> },
+              { key: 'message_text', label: 'Message', render: (r) => r.message_text || '—' },
+            ]}
+            rows={reminderLogs}
+            loading={loading}
+            emptyIcon={CreditCard}
+            emptyTitle="No reminder history yet"
+          />
+        </section>
+      )}
+
+      {/* 2-Step Record Payment Modal */}
       <Modal
         isOpen={formOpen}
         title="Record Payment"
-        subtitle="Invoice balances refresh from the backend immediately after saving."
+        subtitle="Select farmer, choose open invoice, and confirm Cash or UPI payment."
         onClose={() => !submitting && setFormOpen(false)}
         footer={
           <>
@@ -388,7 +781,7 @@ export default function Payments() {
               Cancel
             </Button>
             <Button type="submit" form="payment-form" variant="primary" disabled={submitting}>
-              {submitting ? 'Recording...' : 'Save Payment'}
+              {submitting ? 'Recording...' : 'Confirm Payment'}
             </Button>
           </>
         }
@@ -401,20 +794,78 @@ export default function Payments() {
           )}
           <div className="form-grid">
             <InputField
-              label="Invoice"
-              name="invoice_id"
+              label="1. Select Farmer *"
+              name="farmer_key"
               as="select"
-              placeholder="Select invoice"
-              options={openInvoiceOptions}
-              value={form.invoice_id}
-              onChange={(e) => setForm((p) => ({ ...p, invoice_id: e.target.value }))}
-              error={fieldErrors.invoice_id}
-              required
+              placeholder="Choose farmer with pending dues"
+              options={farmerOptions}
+              value={form.farmer_key}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, farmer_key: e.target.value, invoice_id: '', amount: '' }))
+              }
+              error={fieldErrors.farmer_key}
               fullWidth
               disabled={submitting}
             />
             <InputField
-              label="Amount (₹)"
+              label="2. Select Open Invoice *"
+              name="invoice_id"
+              as="select"
+              placeholder={form.farmer_key ? 'Choose invoice' : 'Select farmer first'}
+              options={farmerInvoices.map((inv) => ({
+                value: String(getId(inv)),
+                label: `${inv.invoice_number || `INV-${getId(inv)}`} — Balance: ${money(inv.balance_amount ?? Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0))}`,
+              }))}
+              value={form.invoice_id}
+              onChange={(e) => {
+                const inv = farmerInvoices.find((i) => String(getId(i)) === e.target.value);
+                const bal = inv
+                  ? Number(inv.balance_amount ?? Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0))
+                  : '';
+                setForm((p) => ({ ...p, invoice_id: e.target.value, amount: bal ? String(bal) : '' }));
+              }}
+              error={fieldErrors.invoice_id}
+              fullWidth
+              disabled={submitting || !form.farmer_key}
+            />
+
+            {selectedFormInvoice && (
+              <div className="inv-metrics" style={{ gridColumn: '1 / -1' }}>
+                <div className="inv-metric">
+                  <span>Invoice Total</span>
+                  <b>{money(selectedFormInvoice.total_amount)}</b>
+                </div>
+                <div className="inv-metric">
+                  <span>Previously Paid</span>
+                  <b>{money(selectedFormInvoice.paid_amount ?? 0)}</b>
+                </div>
+                <div className="inv-metric">
+                  <span>Remaining Balance</span>
+                  <b>
+                    {money(
+                      selectedFormInvoice.balance_amount ??
+                        Number(selectedFormInvoice.total_amount ?? 0) -
+                          Number(selectedFormInvoice.paid_amount ?? 0)
+                    )}
+                  </b>
+                </div>
+              </div>
+            )}
+
+            <InputField
+              label="Payment Method *"
+              name="payment_method"
+              as="select"
+              options={[
+                { value: 'cash', label: 'Cash (Verified on receipt)' },
+                { value: 'upi', label: 'UPI (Pending manual verification)' },
+              ]}
+              value={form.payment_method}
+              onChange={(e) => setForm((p) => ({ ...p, payment_method: e.target.value }))}
+              disabled={submitting}
+            />
+            <InputField
+              label="Payment Amount (₹) *"
               name="amount"
               type="number"
               min="0.01"
@@ -422,42 +873,322 @@ export default function Payments() {
               value={form.amount}
               onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
               error={fieldErrors.amount}
-              required
               disabled={submitting}
             />
             <InputField
-              label="Payment Method"
-              name="payment_method"
-              as="select"
-              options={[
-                { value: 'cash', label: 'Cash' },
-                { value: 'upi', label: 'UPI' },
-              ]}
-              value={form.payment_method}
-              onChange={(e) => setForm((p) => ({ ...p, payment_method: e.target.value }))}
-              required
-              disabled={submitting}
-            />
-            <InputField
-              label="Transaction Reference"
+              label={form.payment_method === 'upi' ? 'UPI Reference / UTR *' : 'Reference Note (Optional)'}
               name="transaction_reference"
               value={form.transaction_reference}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, transaction_reference: e.target.value }))
-              }
+              onChange={(e) => setForm((p) => ({ ...p, transaction_reference: e.target.value }))}
               error={fieldErrors.transaction_reference}
-              placeholder="UPI ref / receipt note"
+              placeholder={form.payment_method === 'upi' ? 'e.g. 436123456789' : 'Optional receipt note'}
               disabled={submitting}
             />
             <InputField
-              label="Payment Date"
+              label="Payment Date *"
               name="payment_date"
               type="date"
               value={form.payment_date}
               onChange={(e) => setForm((p) => ({ ...p, payment_date: e.target.value }))}
               error={fieldErrors.payment_date}
-              required
               disabled={submitting}
+            />
+            <InputField
+              label="Notes (Optional)"
+              name="notes"
+              as="textarea"
+              value={form.notes}
+              onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+              fullWidth
+              disabled={submitting}
+            />
+          </div>
+        </form>
+      </Modal>
+
+      {/* Payment Details & Receipt Modal */}
+      <Modal
+        isOpen={Boolean(selectedPayment)}
+        title={`Payment Receipt ${selectedPayment?.receipt_number || ''}`}
+        subtitle="Official receipt record — recorded amounts cannot be silently edited or deleted."
+        size="lg"
+        onClose={() => setSelectedPayment(null)}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              icon={Download}
+              disabled={downloadingReceipt}
+              onClick={handleDownloadReceipt}
+            >
+              {downloadingReceipt ? 'Generating...' : 'Download Receipt PDF'}
+            </Button>
+            {isAdmin &&
+              selectedPayment &&
+              String(selectedPayment.verification_status).toLowerCase() === 'pending_verification' && (
+                <Button
+                  variant="secondary"
+                  icon={ShieldCheck}
+                  onClick={() => handleVerify(selectedPayment)}
+                >
+                  Verify UPI
+                </Button>
+              )}
+            <Button variant="primary" onClick={() => setSelectedPayment(null)}>
+              Close
+            </Button>
+          </>
+        }
+      >
+        {selectedPayment && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div id="rcp-sheet-print" className="inv-sheet">
+              <div className="inv-head">
+                <div className="inv-brand">
+                  <img src={dhartiLogo} alt="Dharti Agri Rentals" className="inv-logo" />
+                  <div>
+                    <h2 className="inv-brand-name">Dharti Agri Rentals</h2>
+                    <p className="inv-brand-sub">Official Payment Receipt</p>
+                  </div>
+                </div>
+                <div className="inv-title-block">
+                  <div className="inv-doc-label">RECEIPT</div>
+                  <div className="inv-doc-no">
+                    {selectedPayment.receipt_number || `RCP-${getId(selectedPayment)}`}
+                  </div>
+                  <div className="inv-status-wrap">
+                    <StatusBadge
+                      status={
+                        String(selectedPayment.verification_status).toLowerCase() ===
+                        'pending_verification'
+                          ? 'Pending UPI'
+                          : String(selectedPayment.verification_status || 'verified')
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="inv-meta-grid">
+                <div className="inv-box">
+                  <div className="inv-box-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Received From</span>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="no-print"
+                        onClick={() => openEditFarmer(selectedPayment)}
+                        style={{
+                          background: 'none',
+                          border: 0,
+                          color: '#1f5c39',
+                          fontWeight: 700,
+                          fontSize: 12,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Edit Farmer Details
+                      </button>
+                    )}
+                  </div>
+                  <div className="inv-box-main">{selectedPayment.farmer_name || '—'}</div>
+                  <div className="inv-box-sub">
+                    Village: {selectedPayment.village_name || '—'}
+                  </div>
+                </div>
+                <div className="inv-box">
+                  <div className="inv-box-title">Transaction Details</div>
+                  <div className="inv-kv">
+                    <span>Invoice #</span>
+                    <b>{selectedPayment.invoice_number || `INV-${selectedPayment.invoice_id}`}</b>
+                  </div>
+                  <div className="inv-kv">
+                    <span>Method</span>
+                    <b>{String(selectedPayment.payment_method || '').toUpperCase()}</b>
+                  </div>
+                  <div className="inv-kv">
+                    <span>UTR / Ref</span>
+                    <b>{selectedPayment.transaction_reference || selectedPayment.transaction_id || '—'}</b>
+                  </div>
+                  <div className="inv-kv">
+                    <span>Payment Date</span>
+                    <b>{formatDate(selectedPayment.payment_date)}</b>
+                  </div>
+                  <div className="inv-kv">
+                    <span>Recorded By</span>
+                    <b>{selectedPayment.recorded_by_name || 'Admin'}</b>
+                  </div>
+                </div>
+              </div>
+
+              <div className="inv-totals">
+                <div
+                  className={`inv-total-row ${
+                    selectedPayment.is_reversed ? 'balance' : 'grand'
+                  }`}
+                >
+                  <span>{selectedPayment.is_reversed ? 'Reversed Amount' : 'Amount Received'}</span>
+                  <span>{money(selectedPayment.amount)}</span>
+                </div>
+              </div>
+
+              {selectedPayment.reversal_reason && (
+                <div className="inv-notes" style={{ color: '#c2553f' }}>
+                  <b>Reversal Reason:</b> {selectedPayment.reversal_reason}
+                </div>
+              )}
+            </div>
+
+            <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <InputField
+                label="Payment Notes"
+                name="detail_notes"
+                as="textarea"
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                disabled={savingNote}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <Button variant="outline" size="sm" onClick={handleSaveNotes} disabled={savingNote}>
+                  {savingNote ? 'Saving...' : 'Save Notes'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Controlled Reversal Modal (Admin only) */}
+      <Modal
+        isOpen={Boolean(reversingPayment)}
+        title={`Reverse Payment ${reversingPayment?.receipt_number || ''}`}
+        subtitle="Reversal restores the invoice balance and keeps a permanent audit trail."
+        onClose={() => !reversing && setReversingPayment(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setReversingPayment(null)} disabled={reversing}>
+              Cancel
+            </Button>
+            <Button type="submit" form="reverse-form" variant="primary" disabled={reversing}>
+              {reversing ? 'Reversing...' : 'Confirm Reversal'}
+            </Button>
+          </>
+        }
+      >
+        <form id="reverse-form" onSubmit={handleReverse} noValidate>
+          {reversalError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={reversalError} onClose={() => setReversalError('')} />
+            </div>
+          )}
+          <InputField
+            label="Reversal Reason *"
+            name="reversal_reason"
+            as="textarea"
+            placeholder="Explain why this payment is being reversed..."
+            value={reversalReason}
+            onChange={(e) => setReversalReason(e.target.value)}
+            required
+            fullWidth
+            disabled={reversing}
+          />
+        </form>
+      </Modal>
+
+      {/* Farmer Payment History Modal */}
+      <Modal
+        isOpen={Boolean(farmerModal)}
+        title={`Payment History — ${farmerModal?.farmer_name || farmerModal?.name || 'Farmer'}`}
+        size="lg"
+        onClose={() => setFarmerModal(null)}
+        footer={
+          <Button variant="primary" onClick={() => setFarmerModal(null)}>
+            Close
+          </Button>
+        }
+      >
+        <DataTable
+          columns={[
+            { key: 'receipt_number', label: 'Receipt #', render: (r) => r.receipt_number || `RCP-${getId(r)}` },
+            { key: 'invoice_number', label: 'Invoice #', render: (r) => r.invoice_number || `INV-${r.invoice_id}` },
+            { key: 'payment_date', label: 'Date', render: (r) => formatDate(r.payment_date) },
+            { key: 'payment_method', label: 'Method', render: (r) => String(r.payment_method || '').toUpperCase() },
+            { key: 'amount', label: 'Amount', render: (r) => <b>{money(r.amount)}</b> },
+            { key: 'verification_status', label: 'Status', render: (r) => <StatusBadge status={r.verification_status || 'verified'} /> },
+          ]}
+          rows={farmerPayments}
+          emptyIcon={CreditCard}
+          emptyTitle="No payments for this farmer yet"
+        />
+      </Modal>
+
+      {/* Edit Farmer Details Modal (Admin only — financial records remain read-only) */}
+      <Modal
+        isOpen={Boolean(editingFarmer)}
+        title="Edit Farmer Details"
+        subtitle="Updates profile details everywhere while preserving all previous payment history."
+        onClose={() => !savingFarmer && setEditingFarmer(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setEditingFarmer(null)} disabled={savingFarmer}>
+              Cancel
+            </Button>
+            <Button type="submit" form="edit-farmer-details-form" variant="primary" disabled={savingFarmer}>
+              {savingFarmer ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </>
+        }
+      >
+        <form id="edit-farmer-details-form" onSubmit={handleSaveFarmerDetails} noValidate>
+          {farmerFormError && (
+            <div style={{ marginBottom: 14 }}>
+              <ErrorBanner message={farmerFormError} onClose={() => setFarmerFormError('')} />
+            </div>
+          )}
+          <div className="form-grid">
+            <InputField
+              label="Farmer Name *"
+              name="farmer_edit_name"
+              value={farmerForm.name}
+              onChange={(e) => setFarmerForm((p) => ({ ...p, name: e.target.value }))}
+              required
+              disabled={savingFarmer}
+            />
+            <InputField
+              label="Mobile Number"
+              name="farmer_edit_phone"
+              value={farmerForm.phone}
+              onChange={(e) => setFarmerForm((p) => ({ ...p, phone: e.target.value }))}
+              placeholder="10-digit mobile number"
+              disabled={savingFarmer}
+            />
+            <InputField
+              label="Email Address"
+              name="farmer_edit_email"
+              type="email"
+              value={farmerForm.email}
+              onChange={(e) => setFarmerForm((p) => ({ ...p, email: e.target.value }))}
+              placeholder="Optional email address"
+              disabled={savingFarmer}
+            />
+            <InputField
+              label="Village"
+              name="farmer_edit_village"
+              as="select"
+              placeholder="Select village"
+              options={villages.map((v) => ({ value: String(getId(v)), label: v.name }))}
+              value={farmerForm.village_id}
+              onChange={(e) => setFarmerForm((p) => ({ ...p, village_id: e.target.value }))}
+              disabled={savingFarmer}
+            />
+            <InputField
+              label="Address"
+              name="farmer_edit_address"
+              as="textarea"
+              value={farmerForm.address}
+              onChange={(e) => setFarmerForm((p) => ({ ...p, address: e.target.value }))}
+              fullWidth
+              disabled={savingFarmer}
             />
           </div>
         </form>
