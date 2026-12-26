@@ -121,7 +121,7 @@ export async function getFarmerBookings(id) {
 
   const bookingsResult = await pool.query(
     `SELECT id, equipment_type, booking_date, requested_date,
-            area_acres, crop, request_source, status, notes, created_at
+            area_acres, crop, status, notes, created_at
      FROM bookings
      WHERE farmer_id = $1
      ORDER BY booking_date DESC, id DESC`,

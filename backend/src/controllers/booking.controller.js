@@ -1,6 +1,22 @@
 import * as bookings from '../services/booking.service.js';
 import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
+import {
+  RENTAL_CATALOG,
+  RENTAL_BY_TYPE,
+  convertBighaToAcres,
+  getTodayIST,
+  isPastDateIST,
+  normalizeCrop,
+} from '../config/rentalCatalog.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+
+export function catalog(req, res) {
+  return sendSuccess(res, 'Rental catalog fetched successfully', {
+    items: RENTAL_CATALOG,
+    today_ist: getTodayIST(),
+    bigha_to_acres_factor: 0.625,
+  });
+}
 
 const CROPS = new Set(['soybean', 'wheat']);
 const SOURCES = new Set(['phone', 'missed_call', 'whatsapp', 'walk_in']);
@@ -11,8 +27,6 @@ function validate(body, creating = false) {
     return 'farmer_id, equipment_type and requested_date are required.';
   if (body.crop && !CROPS.has(String(body.crop).toLowerCase()))
     return 'crop must be soybean or wheat.';
-  if (body.request_source && !SOURCES.has(body.request_source))
-    return 'Invalid request_source.';
   if (body.status && !STATUSES.has(body.status))
     return 'Invalid booking status.';
   if (
@@ -51,17 +65,80 @@ export async function createBulk(req, res, next) {
 
 export async function create(req, res, next) {
   try {
-    const error = validate(req.body, true);
-    if (error) return sendError(res, error, 400);
-    if (
-      req.user?.role === 'farmer' &&
-      !(await bookings.farmerOwnsProfile(req.body.farmer_id, req.user.id))
-    ) {
-      return sendError(res, 'Access denied. You can only create bookings for your own profile.', 403);
+    const body = req.body;
+    const requestedTypes = Array.isArray(body.equipment_types) && body.equipment_types.length
+      ? [...new Set(body.equipment_types.map((t) => String(t).toLowerCase()))]
+      : body.equipment_type
+        ? [String(body.equipment_type).toLowerCase()]
+        : [];
+
+    if (!requestedTypes.length) {
+      return sendError(res, 'Please select at least one rental option.', 400);
     }
+
+    for (const eqType of requestedTypes) {
+      if (!RENTAL_BY_TYPE[eqType] && !['straw_reaper', 'rotavator'].includes(eqType)) {
+        return sendError(res, `Invalid rental category: ${eqType}.`, 400);
+      }
+    }
+
+    const normalizedCrop = body.crop ? normalizeCrop(body.crop) : null;
+    if (body.crop && !normalizedCrop) {
+      return sendError(res, 'crop must be Wheat or Soyabean.', 400);
+    }
+
+    let resolvedFarmerId = body.farmer_id;
+    if (req.user?.role === 'farmer') {
+      resolvedFarmerId = await bookings.getFarmerIdByUserId(req.user.id);
+      if (!resolvedFarmerId) {
+        return sendError(res, 'Farmer profile not found for this account.', 404);
+      }
+    }
+
+    const error = validate(
+      {
+        ...body,
+        farmer_id: resolvedFarmerId,
+        equipment_type: requestedTypes[0],
+        crop: normalizedCrop || body.crop,
+      },
+      true
+    );
+    if (error) return sendError(res, error, 400);
+
+    // Global Asia/Kolkata past-date validation
+    if (isPastDateIST(body.requested_date)) {
+      return sendError(
+        res,
+        `Requested date cannot be in the past. Earliest allowed date is ${getTodayIST()}.`,
+        400
+      );
+    }
+
+    // Mandatory backend conversion: Bighas -> Acres (1 Bigha = 0.625 Acres)
+    let areaAcres = body.area_acres !== undefined && body.area_acres !== '' ? Number(body.area_acres) : undefined;
+    if (body.area_unit && body.area_value !== undefined) {
+      const val = Number(body.area_value);
+      if (!Number.isFinite(val) || val <= 0) {
+        return sendError(res, 'Area must be a positive number greater than zero.', 400);
+      }
+      const unit = String(body.area_unit).toLowerCase();
+      if (unit === 'bigha' || unit === 'bighas') {
+        areaAcres = convertBighaToAcres(val);
+      } else if (unit === 'acre' || unit === 'acres') {
+        areaAcres = Number(val.toFixed(2));
+      } else {
+        return sendError(res, 'area_unit must be acres or bighas.', 400);
+      }
+    }
+
     const booking = await bookings.createBooking({
-      ...req.body,
-      crop: req.body.crop?.toLowerCase(),
+      ...body,
+      farmer_id: resolvedFarmerId,
+      equipment_type: requestedTypes[0],
+      equipment_types: requestedTypes,
+      area_acres: areaAcres,
+      crop: normalizedCrop || 'soybean',
     });
     getFarmerPhoneByBookingId(booking.id)
       .then((phone) =>
@@ -120,6 +197,13 @@ export async function update(req, res, next) {
   try {
     const error = validate(req.body);
     if (error) return sendError(res, error, 400);
+    if (req.body.requested_date && isPastDateIST(req.body.requested_date)) {
+      return sendError(
+        res,
+        `Requested date cannot be in the past. Earliest allowed date is ${getTodayIST()}.`,
+        400
+      );
+    }
     if (req.body.status === 'cancelled')
       return sendError(res, 'Use the cancellation endpoint so active assignments are released.', 400);
 

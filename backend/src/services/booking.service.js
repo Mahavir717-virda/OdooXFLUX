@@ -1,8 +1,23 @@
 import pool from '../config/db.js';
 import { notifyFarmerEvent } from './whatsapp.service.js';
+import { RENTAL_BY_TYPE } from '../config/rentalCatalog.js';
 
 const bookingSelect = `
   SELECT b.*, f.user_id AS farmer_user_id, u.name AS farmer_name, u.phone AS farmer_phone, v.name AS village_name,
+    (
+      SELECT COALESCE(json_agg(
+        json_build_object(
+          'id', bi.id,
+          'equipment_type', bi.equipment_type,
+          'label', bi.label,
+          'unit_rate', bi.unit_rate,
+          'billing_unit', bi.billing_unit,
+          'quantity', bi.quantity
+        ) ORDER BY bi.id
+      ), '[]'::json)
+      FROM booking_items bi
+      WHERE bi.booking_id = b.id
+    ) AS rental_items,
     (
       SELECT json_build_object('group_id', fg.id, 'group_name', fg.name, 'special_rate', ro.special_rate)
       FROM farmer_group_members fgm
@@ -78,8 +93,8 @@ export async function createBooking(data) {
     await client.query('BEGIN');
     const result = await client.query(
       `INSERT INTO bookings
-        (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, request_source, notes, voice_note_url, parent_booking_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, notes, voice_note_url, parent_booking_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        RETURNING *`,
       [
         data.farmer_id,
@@ -88,13 +103,36 @@ export async function createBooking(data) {
         data.equipment_type,
         data.crop,
         data.requested_date,
-        data.request_source,
         data.notes || null,
         data.voice_note_url || null,
         data.parent_booking_id || null,
       ]
     );
     const booking = await attachConfirmationMessage(client, result.rows[0]);
+
+    // Insert trusted multi-rental items in the same transaction
+    const types = Array.isArray(data.equipment_types) && data.equipment_types.length
+      ? [...new Set(data.equipment_types)]
+      : [data.equipment_type];
+    const rentalItems = [];
+    for (const eqType of types) {
+      const cat = RENTAL_BY_TYPE[eqType];
+      const itemRes = await client.query(
+        `INSERT INTO booking_items (booking_id, equipment_type, label, unit_rate, billing_unit, quantity)
+         VALUES ($1, $2, $3, $4, $5, 1)
+         RETURNING id, equipment_type, label, unit_rate, billing_unit, quantity`,
+        [
+          booking.id,
+          eqType,
+          cat ? cat.label : eqType,
+          cat ? cat.rate : 0,
+          cat ? cat.billing_unit : 'hour',
+        ]
+      );
+      rentalItems.push(itemRes.rows[0]);
+    }
+    booking.rental_items = rentalItems;
+
     await client.query('COMMIT');
 
     // Event A: Send WhatsApp booking confirmation if created directly as confirmed.
@@ -139,7 +177,6 @@ export async function createBulkBookings({
   equipment_type,
   crop,
   requested_date,
-  request_source,
   area_acres,
   notes,
 }) {
@@ -150,8 +187,8 @@ export async function createBulkBookings({
     for (const farmerId of farmer_ids) {
       const result = await client.query(
         `INSERT INTO bookings
-          (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, request_source, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+          (farmer_id, village_id, area_acres, equipment_type, crop, requested_date, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
          RETURNING *`,
         [
           farmerId,
@@ -160,7 +197,6 @@ export async function createBulkBookings({
           equipment_type,
           crop || null,
           requested_date,
-          request_source || 'walk_in',
           notes || null,
         ]
       );
@@ -212,6 +248,11 @@ export async function listBookings(filters = {}) {
   return result.rows;
 }
 
+export async function getFarmerIdByUserId(userId) {
+  const r = await pool.query('SELECT id FROM farmers WHERE user_id = $1 LIMIT 1', [userId]);
+  return r.rows[0]?.id || null;
+}
+
 export async function getBookingById(id) {
   const result = await pool.query(`${bookingSelect} WHERE b.id = $1`, [id]);
   if (!result.rows[0]) return null;
@@ -240,11 +281,10 @@ export async function updateBooking(id, fields) {
        equipment_type = COALESCE($3, equipment_type),
        crop = COALESCE($4, crop),
        requested_date = COALESCE($5, requested_date),
-       request_source = COALESCE($6, request_source),
-       notes = COALESCE($7, notes),
-       voice_note_url = COALESCE($8, voice_note_url),
-       status = COALESCE($9, status)
-     WHERE id = $10 AND status NOT IN ('cancelled', 'completed')
+       notes = COALESCE($6, notes),
+       voice_note_url = COALESCE($7, voice_note_url),
+       status = COALESCE($8, status)
+     WHERE id = $9 AND status NOT IN ('cancelled', 'completed')
      RETURNING *`,
     [
       fields.village_id ?? null,
@@ -252,7 +292,6 @@ export async function updateBooking(id, fields) {
       fields.equipment_type ?? null,
       fields.crop ?? null,
       fields.requested_date ?? null,
-      fields.request_source ?? null,
       fields.notes ?? null,
       fields.voice_note_url ?? null,
       fields.status ?? null,
