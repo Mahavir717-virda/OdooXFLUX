@@ -5,6 +5,26 @@ const ALLOWED_ROLES = ['admin', 'manager', 'operator', 'farmer'];
 
 export async function register(req, res, next) {
   try {
+    const { name, email, phone, password } = req.body;
+
+    if (!name || !password) {
+      return sendError(res, 'name and password are required.', 400);
+    }
+
+    if (!email && !phone) {
+      return sendError(res, 'Either email or phone is required.', 400);
+    }
+
+    // Public registration always creates a farmer account
+    const user = await registerUser({ name, email, phone, password, role: 'farmer' });
+    return sendSuccess(res, 'User registered successfully', user, 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createUserByAdmin(req, res, next) {
+  try {
     const { name, email, phone, password, role } = req.body;
 
     if (!name || !password || !role) {
@@ -20,7 +40,7 @@ export async function register(req, res, next) {
     }
 
     const user = await registerUser({ name, email, phone, password, role });
-    return sendSuccess(res, 'User registered successfully', user, 201);
+    return sendSuccess(res, 'User created successfully', user, 201);
   } catch (err) {
     next(err);
   }

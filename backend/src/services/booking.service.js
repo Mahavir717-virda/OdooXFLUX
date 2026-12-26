@@ -1,7 +1,7 @@
 import pool from '../config/db.js';
 
 const bookingSelect = `
-  SELECT b.*, u.name AS farmer_name, u.phone AS farmer_phone, v.name AS village_name,
+  SELECT b.*, f.user_id AS farmer_user_id, u.name AS farmer_name, u.phone AS farmer_phone, v.name AS village_name,
     (
       SELECT json_build_object('group_id', fg.id, 'group_name', fg.name, 'special_rate', ro.special_rate)
       FROM farmer_group_members fgm
@@ -77,7 +77,7 @@ export async function getBookingById(id) {
   const result = await pool.query(`${bookingSelect} WHERE b.id = $1`, [id]);
   if (!result.rows[0]) return null;
   const assignments = await pool.query(
-    `SELECT ba.*, e.name AS equipment_name, e.equipment_type, u.name AS operator_name
+    `SELECT ba.*, e.name AS equipment_name, e.equipment_type, o.user_id AS operator_user_id, u.name AS operator_name
      FROM booking_assignments ba
      JOIN equipment e ON e.id = ba.equipment_id
      LEFT JOIN operators o ON o.id = ba.operator_id
