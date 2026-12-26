@@ -9,6 +9,8 @@ import villageRoutes from './routes/village.routes.js';
 import farmerRoutes from './routes/farmer.routes.js';
 import operatorRoutes from './routes/operator.routes.js';
 import equipmentRoutes from './routes/equipment.routes.js';
+import bookingRoutes from './routes/booking.routes.js';
+import schedulingRoutes from './routes/scheduling.routes.js';
 
 const app = express();
 
@@ -43,6 +45,8 @@ app.use('/api/v1/villages', villageRoutes);
 app.use('/api/v1/farmers', farmerRoutes);
 app.use('/api/v1/operators', operatorRoutes);
 app.use('/api/v1/equipment', equipmentRoutes);
+app.use('/api/v1/bookings', bookingRoutes);
+app.use('/api/v1/scheduling', schedulingRoutes);
 
 // 404 and centralized error handling
 app.use(notFoundHandler);

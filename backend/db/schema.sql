@@ -77,6 +77,9 @@ CREATE TABLE bookings (
     request_source VARCHAR(20) NOT NULL DEFAULT 'phone'
         CHECK (request_source IN ('phone', 'missed_call', 'whatsapp', 'walk_in')),
     voice_note_url TEXT,
+    priority_approved BOOLEAN NOT NULL DEFAULT FALSE,
+    priority_reason TEXT,
+    priority_approved_by INT REFERENCES users(id) ON DELETE SET NULL,
     status VARCHAR(20) DEFAULT 'pending'
         CHECK (status IN ('pending', 'confirmed', 'assigned', 'in_progress', 'completed', 'cancelled')),
     notes TEXT,
@@ -171,6 +174,7 @@ CREATE TABLE maintenance (
     meter_reading DECIMAL(10,2),
     cost DECIMAL(10,2) DEFAULT 0 CHECK (cost >= 0),
     maintenance_date DATE,
+    scheduled_end_date DATE,
     next_service_hours DECIMAL(10,2),
     status VARCHAR(20) DEFAULT 'pending'
         CHECK (status IN ('pending', 'in_progress', 'completed')),
@@ -259,6 +263,19 @@ CREATE TABLE rate_overrides (
     UNIQUE (group_id, equipment_type)
 );
 
+-- Configurable, directed travel-time matrix.  The assignment window must
+-- include this travel time so it also participates in overlap checks.
+CREATE TABLE village_travel_times (
+    id SERIAL PRIMARY KEY,
+    from_village_id INT NOT NULL REFERENCES villages(id) ON DELETE CASCADE,
+    to_village_id INT NOT NULL REFERENCES villages(id) ON DELETE CASCADE,
+    travel_minutes INT NOT NULL CHECK (travel_minutes >= 0),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (from_village_id, to_village_id),
+    CHECK (from_village_id <> to_village_id)
+);
+
 -- Useful Indexes
 CREATE INDEX idx_bookings_requested_date ON bookings(requested_date);
 CREATE INDEX idx_bookings_booking_date ON bookings(booking_date);
@@ -268,6 +285,8 @@ CREATE INDEX idx_bookings_status ON bookings(status);
 CREATE INDEX idx_booking_assignments_equipment_id ON booking_assignments(equipment_id);
 CREATE INDEX idx_booking_assignments_operator_id ON booking_assignments(operator_id);
 CREATE INDEX idx_booking_assignments_start_time ON booking_assignments(start_time);
+CREATE INDEX idx_booking_assignments_equipment_window ON booking_assignments(equipment_id, start_time, end_time);
+CREATE INDEX idx_booking_assignments_operator_window ON booking_assignments(operator_id, start_time, end_time);
 
 CREATE INDEX idx_equipment_type ON equipment(equipment_type);
 CREATE INDEX idx_equipment_status ON equipment(status);
@@ -277,3 +296,4 @@ CREATE INDEX idx_invoices_status ON invoices(status);
 CREATE INDEX idx_tool_rentals_farmer_id ON tool_rentals(farmer_id);
 CREATE INDEX idx_maintenance_equipment_id ON maintenance(equipment_id);
 CREATE INDEX idx_rainfall_village_date ON rainfall_records(village_id, recorded_date);
+CREATE INDEX idx_village_travel_times_route ON village_travel_times(from_village_id, to_village_id);
