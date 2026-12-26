@@ -65,25 +65,28 @@ function BarChartList({ items = [], valueKey = 'value', labelKey = 'label', form
 
 function NonFinancialHome({ role, name }) {
   const isOperator = role === ROLES.OPERATOR;
+  const isManager = role === ROLES.MANAGER;
   return (
     <div className="page">
       <PageHeader
         title={`Welcome, ${name || 'User'}`}
         description={
-          isOperator
+          isManager
+            ? 'Manage farmers, villages, equipment, bookings, scheduling, billing, and payments.'
+            : isOperator
             ? 'Access your assigned jobs, schedule, and work tracking.'
-            : 'View your bookings, work confirmations, invoices, and payments.'
+            : 'View your bookings and confirm completed jobs.'
         }
       />
       <div className="grid-2">
         <DashboardCard
-          title={isOperator ? 'Assigned Jobs' : 'My Bookings'}
+          title={isOperator ? 'Assigned Jobs' : isManager ? 'Bookings' : 'My Bookings'}
           value={<Link to="/bookings" className="btn btn-secondary btn-sm">Open</Link>}
           helper="View active and upcoming bookings"
           icon={CalendarDays}
         />
         <DashboardCard
-          title={isOperator ? 'Work Tracking' : 'Work Confirmations'}
+          title={isOperator ? 'Work Tracking' : isManager ? 'Work Tracking' : 'Work Confirmations'}
           value={<Link to="/work-tracking" className="btn btn-secondary btn-sm">Open</Link>}
           helper={
             isOperator
@@ -92,18 +95,18 @@ function NonFinancialHome({ role, name }) {
           }
           icon={Timer}
         />
-        {!isOperator && (
+        {isManager && (
           <>
             <DashboardCard
               title="Invoices"
               value={<Link to="/invoices" className="btn btn-secondary btn-sm">Open</Link>}
-              helper="View your billing statements"
+              helper="Generate and print billing statements"
               icon={FileText}
             />
             <DashboardCard
               title="Payments"
               value={<Link to="/payments" className="btn btn-secondary btn-sm">Open</Link>}
-              helper="View payment history and dues"
+              helper="Record collections and check dues"
               icon={CreditCard}
             />
           </>
@@ -115,7 +118,8 @@ function NonFinancialHome({ role, name }) {
 
 export default function Dashboard() {
   const { role, user } = useAuth();
-  const isAuthorized = role === ROLES.ADMIN || role === ROLES.MANAGER;
+  // Backend /api/v1/reports/dashboard is restricted to admin (owner).
+  const isAuthorized = role === ROLES.ADMIN;
 
   const [season, setSeason] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -125,17 +129,27 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(isAuthorized);
   const [error, setError] = useState('');
 
+  const buildParams = useCallback(() => {
+    const params = {};
+    if (season) params.season = season;
+    // Backend requires both from_date and to_date together when filtering a period.
+    if (fromDate && toDate) {
+      params.from_date = fromDate;
+      params.to_date = toDate;
+    }
+    return params;
+  }, [season, fromDate, toDate]);
+
   const loadDashboard = useCallback(async () => {
     if (!isAuthorized) return;
+    if ((fromDate && !toDate) || (!fromDate && toDate)) {
+      setError('Select both From Date and To Date to filter by season period.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      const params = {
-        ...(season ? { season } : {}),
-        ...(fromDate ? { from_date: fromDate } : {}),
-        ...(toDate ? { to_date: toDate } : {}),
-      };
-      const result = await dashboardApi.getOwnerDashboard(params);
+      const result = await dashboardApi.getOwnerDashboard(buildParams());
       setData(result || null);
     } catch (err) {
       setError(err?.message || 'Failed to load dashboard metrics.');
@@ -143,18 +157,14 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, [isAuthorized, season, fromDate, toDate]);
+  }, [isAuthorized, fromDate, toDate, buildParams]);
 
   useEffect(() => {
     if (!isAuthorized) return;
+    if ((fromDate && !toDate) || (!fromDate && toDate)) return;
     let active = true;
-    const params = {
-      ...(season ? { season } : {}),
-      ...(fromDate ? { from_date: fromDate } : {}),
-      ...(toDate ? { to_date: toDate } : {}),
-    };
     dashboardApi
-      .getOwnerDashboard(params)
+      .getOwnerDashboard(buildParams())
       .then((result) => {
         if (active) setData(result || null);
       })
@@ -169,25 +179,87 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, [isAuthorized, season, fromDate, toDate]);
+  }, [isAuthorized, fromDate, toDate, buildParams]);
 
-  // Never render financial dashboard info for Operator or Farmer roles
+  // Never render financial owner dashboard info for non-admin roles
   if (!isAuthorized) {
     return <NonFinancialHome role={role} name={user?.name} />;
   }
 
-  const summary = data?.summary || {};
-  const incomeByMachine = Array.isArray(data?.income_by_machine) ? data.income_by_machine : [];
-  const runningCostByMachine = Array.isArray(data?.running_cost_by_machine)
-    ? data.running_cost_by_machine
+  const headline = data?.headline || data?.summary || {};
+  const availabilityRows = Array.isArray(data?.current_equipment_availability)
+    ? data.current_equipment_availability
     : [];
-  const utilization = Array.isArray(data?.equipment_utilization)
+  const totalEquipment = availabilityRows.length
+    ? availabilityRows.reduce((s, r) => s + Number(r.equipment_count ?? 0), 0)
+    : headline.total_equipment;
+  const availableEquipment = availabilityRows.length
+    ? availabilityRows
+        .filter((r) => String(r.status).toLowerCase() === 'available')
+        .reduce((s, r) => s + Number(r.equipment_count ?? 0), 0)
+    : headline.equipment_available;
+  const maintenanceEquipment = availabilityRows.length
+    ? availabilityRows
+        .filter((r) => String(r.status).toLowerCase() === 'maintenance')
+        .reduce((s, r) => s + Number(r.equipment_count ?? 0), 0)
+    : headline.equipment_under_maintenance;
+
+  const summary = {
+    income_today: headline.income_today,
+    income_this_week: headline.income_this_week,
+    income_this_season: headline.income_this_season,
+    outstanding_dues: headline.total_outstanding ?? headline.outstanding_dues,
+    total_equipment: totalEquipment,
+    equipment_available: availableEquipment,
+    equipment_under_maintenance: maintenanceEquipment,
+  };
+
+  const incomeByMachine = (Array.isArray(data?.income_by_machine) ? data.income_by_machine : []).map(
+    (item) => ({
+      ...item,
+      equipment_name: item.equipment_name || item.name,
+      income: Number(item.income ?? 0),
+    })
+  );
+  const runningCostByMachine = (
+    Array.isArray(data?.running_cost_by_machine) ? data.running_cost_by_machine : []
+  ).map((item) => ({
+    ...item,
+    equipment_name: item.equipment_name || item.name,
+    cost: Number(item.running_cost ?? item.cost ?? 0),
+  }));
+  const rawUtil = Array.isArray(data?.machine_utilization)
+    ? data.machine_utilization
+    : Array.isArray(data?.equipment_utilization)
     ? data.equipment_utilization
     : [];
-  const villageDues = Array.isArray(data?.village_outstanding_dues)
-    ? data.village_outstanding_dues
-    : [];
-  const collections = Array.isArray(data?.cash_vs_upi)
+  const utilization = rawUtil.map((item) => {
+    const completed = Number(item.completed_hours ?? 0);
+    const scheduled = Number(item.scheduled_hours ?? 0);
+    const pct =
+      item.utilization_percent !== undefined
+        ? Number(item.utilization_percent)
+        : scheduled > 0
+        ? Math.round((completed / scheduled) * 100)
+        : 0;
+    return {
+      ...item,
+      equipment_name: item.equipment_name || item.name,
+      utilization_percent: pct,
+    };
+  });
+  const villageDues = (
+    Array.isArray(data?.village_outstanding_dues) ? data.village_outstanding_dues : []
+  ).map((item) => ({
+    ...item,
+    village_name: item.village_name || item.name,
+  }));
+  const collections = Array.isArray(data?.cash_vs_upi_collections)
+    ? data.cash_vs_upi_collections.map((row) => ({
+        label: String(row.payment_method || '').toUpperCase(),
+        value: Number(row.amount ?? 0),
+      }))
+    : Array.isArray(data?.cash_vs_upi)
     ? data.cash_vs_upi
     : data?.collections
     ? [
@@ -195,8 +267,32 @@ export default function Dashboard() {
         { label: 'UPI', value: Number(data.collections.upi ?? 0) },
       ]
     : [];
-  const expenses = data?.expenses || {};
-  const subsidyClaims = Array.isArray(data?.subsidy_claims) ? data.subsidy_claims : [];
+  const fuelTotal = Array.isArray(data?.fuel_expenses_by_machine)
+    ? data.fuel_expenses_by_machine.reduce((s, r) => s + Number(r.fuel_expense ?? 0), 0)
+    : data?.expenses?.fuel_expenses;
+  const maintTotal = Array.isArray(data?.maintenance_expenses_by_machine)
+    ? data.maintenance_expenses_by_machine.reduce(
+        (s, r) => s + Number(r.maintenance_expense ?? 0),
+        0
+      )
+    : data?.expenses?.maintenance_expenses;
+  const wagesTotal = Array.isArray(data?.operator_wages)
+    ? data.operator_wages.reduce((s, r) => s + Number(r.amount ?? 0), 0)
+    : data?.expenses?.operator_wages;
+  const expenses = {
+    fuel_expenses: fuelTotal,
+    maintenance_expenses: maintTotal,
+    operator_wages: wagesTotal,
+  };
+  const subsidyClaims = Array.isArray(data?.subsidy_claim_status)
+    ? data.subsidy_claim_status.map((row) => ({
+        ...row,
+        equipment_name: `${row.claim_count ?? 0} claim(s)`,
+        claim_status: row.status,
+      }))
+    : Array.isArray(data?.subsidy_claims)
+    ? data.subsidy_claims
+    : [];
 
   return (
     <div className="page">

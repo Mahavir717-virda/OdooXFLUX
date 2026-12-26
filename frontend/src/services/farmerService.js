@@ -6,7 +6,6 @@ import {
 } from '../mockData/farmerData';
 import api, { endpoints, unwrapData, unwrapList } from './httpClient';
 
-// In-memory copies so mock add/edit actions update the UI during demos
 let mockFarmers = [...farmersMockData];
 let mockVillages = [...villagesMockData];
 
@@ -36,7 +35,44 @@ export const farmersApi = {
       mockFarmers = [newFarmer, ...mockFarmers];
       return newFarmer;
     }
-    return unwrapData(await api.post(endpoints.farmers, payload));
+
+    let userId = payload.user_id;
+    // Backend requires an existing user_id with role 'farmer'.
+    // When creating a farmer from the form, register the user account first.
+    if (!userId) {
+      const registered = unwrapData(
+        await api.post(endpoints.auth.register, {
+          name: payload.name,
+          email: payload.email || undefined,
+          phone: payload.phone || undefined,
+          password: payload.password,
+          role: 'farmer',
+        })
+      );
+      userId = registered?.id ?? registered?.user?.id;
+      if (!userId) {
+        throw { message: 'Could not determine created user ID for farmer profile.' };
+      }
+      // registerUser already creates a farmer row for role='farmer'; update it with village/address.
+      const farmerList = unwrapList(await api.get(endpoints.farmers));
+      const createdRow = farmerList.find((f) => String(f.user_id) === String(userId));
+      if (createdRow) {
+        return unwrapData(
+          await api.put(`${endpoints.farmers}/${createdRow.id}`, {
+            village_id: payload.village_id ? Number(payload.village_id) : null,
+            address: payload.address || null,
+          })
+        );
+      }
+    }
+
+    return unwrapData(
+      await api.post(endpoints.farmers, {
+        user_id: Number(userId),
+        village_id: payload.village_id ? Number(payload.village_id) : null,
+        address: payload.address || null,
+      })
+    );
   },
 
   update: async (id, payload) => {
@@ -49,7 +85,18 @@ export const farmersApi = {
       );
       return mockFarmers.find((f) => String(f.id) === String(id));
     }
-    return unwrapData(await api.put(`${endpoints.farmers}/${id}`, payload));
+    return unwrapData(
+      await api.put(`${endpoints.farmers}/${id}`, {
+        village_id: payload.village_id ? Number(payload.village_id) : null,
+        address: payload.address || null,
+      })
+    );
+  },
+
+  getBookings: async (id) => {
+    if (USE_MOCK_DATA) return [];
+    const data = unwrapData(await api.get(`${endpoints.farmers}/${id}/bookings`));
+    return data?.bookings ?? [];
   },
 };
 
@@ -65,14 +112,17 @@ export const villagesApi = {
     if (USE_MOCK_DATA) {
       return mockVillages.find((v) => String(v.id) === String(id)) || null;
     }
-    return unwrapData(await api.get(`${endpoints.villages}/${id}`));
+    const list = unwrapList(await api.get(endpoints.villages));
+    return list.find((v) => String(v.id) === String(id)) || null;
   },
 
   getFarmers: async (id) => {
     if (USE_MOCK_DATA) {
       return mockFarmers.filter((f) => String(f.village_id) === String(id));
     }
-    return unwrapList(await api.get(`${endpoints.villages}/${id}/farmers`));
+    const data = unwrapData(await api.get(`${endpoints.villages}/${id}/farmers`));
+    if (Array.isArray(data)) return data;
+    return Array.isArray(data?.farmers) ? data.farmers : [];
   },
 
   create: async (payload) => {
@@ -81,7 +131,12 @@ export const villagesApi = {
       mockVillages = [newVillage, ...mockVillages];
       return newVillage;
     }
-    return unwrapData(await api.post(endpoints.villages, payload));
+    return unwrapData(
+      await api.post(endpoints.villages, {
+        name: payload.name,
+        district: payload.district || null,
+      })
+    );
   },
 
   update: async (id, payload) => {
@@ -91,7 +146,12 @@ export const villagesApi = {
       );
       return mockVillages.find((v) => String(v.id) === String(id));
     }
-    return unwrapData(await api.put(`${endpoints.villages}/${id}`, payload));
+    return unwrapData(
+      await api.put(`${endpoints.villages}/${id}`, {
+        name: payload.name,
+        district: payload.district || null,
+      })
+    );
   },
 };
 
@@ -100,6 +160,7 @@ export const fieldsApi = {
     if (USE_MOCK_DATA) {
       return fieldsMockData.filter((fld) => String(fld.farmer_id) === String(farmerId));
     }
-    return unwrapList(await api.get(endpoints.fields, { params: { farmer_id: farmerId } }));
+    // Backend does not expose /api/v1/fields; returning [] avoids noisy 404 errors.
+    return [];
   },
 };

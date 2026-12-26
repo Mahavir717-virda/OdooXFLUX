@@ -38,10 +38,16 @@ export async function create(req, res, next) {
 
 export async function list(req, res, next) {
   try {
+    const filters = { ...req.query };
+    if (req.user?.role === 'farmer') {
+      filters.farmer_user_id = req.user.id;
+    } else if (req.user?.role === 'operator') {
+      filters.operator_user_id = req.user.id;
+    }
     return sendSuccess(
       res,
       'Bookings fetched successfully',
-      await bookings.listBookings(req.query)
+      await bookings.listBookings(filters)
     );
   } catch (e) {
     next(e);

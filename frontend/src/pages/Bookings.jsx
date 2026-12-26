@@ -14,11 +14,18 @@ import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import BookingFormModal from '../components/BookingFormModal';
-import { EQUIPMENT_TYPES } from '../config/bookingOptions';
+import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { bookingsApi, farmersApi, villagesApi } from '../services/api';
 
-const STATUS_OPTIONS = ['Pending', 'Scheduled', 'In Progress', 'Completed', 'Cancelled'];
+const STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'confirmed', label: 'Confirmed' },
+  { value: 'assigned', label: 'Assigned' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -199,7 +206,7 @@ export default function Bookings() {
     {
       key: 'equipment_type',
       label: 'Equipment',
-      render: (row) => row.equipment_type || row.equipmentType || '—',
+      render: (row) => formatLabel(row.equipment_type || row.equipmentType),
     },
     {
       key: 'crop',
@@ -221,7 +228,7 @@ export default function Bookings() {
     {
       key: 'request_source',
       label: 'Source',
-      render: (row) => row.request_source || row.source || '—',
+      render: (row) => formatLabel(row.request_source || row.source),
     },
     {
       key: 'status',

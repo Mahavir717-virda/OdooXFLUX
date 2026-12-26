@@ -21,13 +21,16 @@ function buildInitialForm(editingBooking) {
       village_id: String(editingBooking.village_id ?? editingBooking.village?.id ?? ''),
       field_id: String(editingBooking.field_id ?? editingBooking.field?.id ?? ''),
       area_acres: editingBooking.area_acres ?? editingBooking.area ?? '',
-      equipment_type:
-        editingBooking.equipment_type || editingBooking.equipmentType || 'Tractor',
+      equipment_type: String(
+        editingBooking.equipment_type || editingBooking.equipmentType || 'tractor'
+      ).toLowerCase(),
       crop: String(editingBooking.crop || 'soybean').toLowerCase(),
       requested_date: editingBooking.requested_date
         ? String(editingBooking.requested_date).slice(0, 10)
         : '',
-      request_source: editingBooking.request_source || editingBooking.source || 'phone',
+      request_source: String(
+        editingBooking.request_source || editingBooking.source || 'phone'
+      ).toLowerCase(),
       notes: editingBooking.notes || '',
       voice_note_url:
         editingBooking.voice_note_url || editingBooking.voiceNoteUrl || '',
@@ -38,7 +41,7 @@ function buildInitialForm(editingBooking) {
     village_id: '',
     field_id: '',
     area_acres: '',
-    equipment_type: 'Tractor',
+    equipment_type: 'tractor',
     crop: 'soybean',
     requested_date: '',
     request_source: 'phone',

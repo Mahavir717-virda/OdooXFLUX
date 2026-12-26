@@ -6,6 +6,7 @@ const SALT_ROUNDS = 10;
 
 export async function registerUser({ name, email, phone, password, role }) {
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+  const client = await pool.connect();
 
   const query = `
     INSERT INTO users (name, email, phone, password, role)
@@ -14,21 +15,33 @@ export async function registerUser({ name, email, phone, password, role }) {
   `;
 
   try {
-    const result = await pool.query(query, [
+    await client.query('BEGIN');
+    const result = await client.query(query, [
       name,
       email || null,
       phone || null,
       hashedPassword,
       role,
     ]);
-    return result.rows[0];
+    const user = result.rows[0];
+    if (role === 'farmer') {
+      await client.query(
+        'INSERT INTO farmers (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING',
+        [user.id]
+      );
+    }
+    await client.query('COMMIT');
+    return user;
   } catch (err) {
+    await client.query('ROLLBACK');
     if (err.code === '23505') {
       const error = new Error('Email or phone number already exists.');
       error.statusCode = 409;
       throw error;
     }
     throw err;
+  } finally {
+    client.release();
   }
 }
 
@@ -72,4 +85,12 @@ export async function loginUser({ email, phone, password }) {
   };
 
   return { token, user: safeUser };
+}
+
+export async function getUserById(id) {
+  const result = await pool.query(
+    'SELECT id, name, email, phone, role, created_at FROM users WHERE id = $1',
+    [id]
+  );
+  return result.rows[0] || null;
 }

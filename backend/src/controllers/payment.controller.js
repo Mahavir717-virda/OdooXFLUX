@@ -31,6 +31,18 @@ export async function record(req, res, next) {
   }
 }
 
+export async function list(req, res, next) {
+  try {
+    return sendSuccess(
+      res,
+      'Payments fetched successfully',
+      await p.listPayments(req.query)
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
 export async function history(req, res, next) {
   try {
     return sendSuccess(

@@ -19,7 +19,7 @@ import { ROLES } from '../config/roles';
 import { workTrackingApi } from '../services/api';
 
 function getId(item) {
-  return item?.id ?? item?._id;
+  return item?.booking_id ?? item?.id ?? item?._id;
 }
 
 export default function WorkTracking() {
@@ -45,7 +45,7 @@ export default function WorkTracking() {
     actual_hours: '',
     actual_area_acres: '',
     notes: '',
-    photo_file: null,
+    photo_url: '',
   });
   const [completeErrors, setCompleteErrors] = useState({});
   const [completeError, setCompleteError] = useState('');
@@ -122,7 +122,7 @@ export default function WorkTracking() {
       actual_hours: '',
       actual_area_acres: job.area_acres ?? job.planned_area_acres ?? '',
       notes: '',
-      photo_file: null,
+      photo_url: job.photo_url || '',
     });
     setCompleteErrors({});
     setCompleteError('');
@@ -162,22 +162,14 @@ export default function WorkTracking() {
     setSuccess('');
 
     try {
-      if (completeForm.photo_file) {
-        const formData = new FormData();
-        formData.append('end_meter_reading', String(completeForm.end_meter_reading));
-        formData.append('actual_hours', String(completeForm.actual_hours));
-        formData.append('actual_area_acres', String(completeForm.actual_area_acres));
-        if (completeForm.notes.trim()) formData.append('notes', completeForm.notes.trim());
-        formData.append('photo', completeForm.photo_file);
-        await workTrackingApi.completeJob(getId(completingJob), formData, true);
-      } else {
-        await workTrackingApi.completeJob(getId(completingJob), {
-          end_meter_reading: Number(completeForm.end_meter_reading),
-          actual_hours: Number(completeForm.actual_hours),
-          actual_area_acres: Number(completeForm.actual_area_acres),
-          notes: completeForm.notes.trim() || undefined,
-        });
-      }
+      await workTrackingApi.completeJob(getId(completingJob), {
+        end_meter: Number(completeForm.end_meter_reading),
+        end_meter_reading: Number(completeForm.end_meter_reading),
+        actual_hours: Number(completeForm.actual_hours),
+        actual_area_acres: Number(completeForm.actual_area_acres),
+        photo_url: completeForm.photo_url.trim() || undefined,
+        notes: completeForm.notes.trim() || undefined,
+      });
       setSuccess('Work completion submitted successfully.');
       setCompletingJob(null);
       await loadJobs();
@@ -252,8 +244,16 @@ export default function WorkTracking() {
       label: 'Actions',
       render: (row) => {
         const status = String(row.status || '').toLowerCase();
-        const canStart = status === 'scheduled' || status === 'assigned' || status === 'pending';
-        const canComplete = status === 'in progress' || status === 'started';
+        const isOperator = role === ROLES.OPERATOR;
+        const canStart =
+          isOperator &&
+          (status === 'scheduled' ||
+            status === 'assigned' ||
+            status === 'en_route' ||
+            status === 'pending');
+        const canComplete =
+          isOperator &&
+          (status === 'in progress' || status === 'in_progress' || status === 'started');
 
         return (
           <div className="row-actions">
@@ -557,24 +557,18 @@ export default function WorkTracking() {
               required
               disabled={completing}
             />
-            <div className="form-field">
-              <label className="form-label" htmlFor="completed-field-photo">
-                Completed Field Photo
-              </label>
-              <input
-                id="completed-field-photo"
-                type="file"
-                accept="image/*"
-                className="form-input"
-                disabled={completing}
-                onChange={(e) =>
-                  setCompleteForm((p) => ({
-                    ...p,
-                    photo_file: e.target.files?.[0] || null,
-                  }))
-                }
-              />
-            </div>
+            <InputField
+              label="Completed Field Photo URL (Optional)"
+              name="photo_url"
+              type="url"
+              value={completeForm.photo_url}
+              onChange={(e) =>
+                setCompleteForm((p) => ({ ...p, photo_url: e.target.value }))
+              }
+              placeholder="https://... (hosted image URL)"
+              helperText="Backend stores a photo URL string (file upload middleware is not enabled)."
+              disabled={completing}
+            />
             <InputField
               label="Work Notes (Optional)"
               name="notes"

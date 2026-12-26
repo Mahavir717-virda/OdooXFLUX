@@ -7,6 +7,7 @@ const r = Router();
 
 r.use(authMiddleware);
 
+r.get('/', allowRoles('admin', 'manager'), c.list);
 r.post('/', allowRoles('admin', 'manager'), c.record);
 r.get('/invoices/:invoiceId', allowRoles('admin', 'manager'), c.history);
 r.get('/wages', allowRoles('admin', 'manager'), c.wages);

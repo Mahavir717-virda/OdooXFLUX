@@ -13,6 +13,7 @@ router.get('/availability/operators', allowRoles('admin', 'manager', 'operator')
 router.get('/travel-times', allowRoles('admin', 'manager', 'operator'), controller.travelTimes);
 router.put('/travel-times', allowRoles('admin', 'manager'), controller.saveTravelTime);
 router.post('/assignments', allowRoles('admin', 'manager'), controller.assign);
+router.get('/rainfall', allowRoles('admin', 'manager', 'operator'), controller.listRainfall);
 router.post('/rainfall', allowRoles('admin', 'manager'), controller.recordRainfall);
 router.get('/rainfall/summary', allowRoles('admin', 'manager', 'operator'), controller.rainfallSummary);
 

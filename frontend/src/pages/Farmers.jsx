@@ -13,6 +13,7 @@ const EMPTY_FORM = {
   name: '',
   phone: '',
   email: '',
+  password: '',
   village_id: '',
   land_area: '',
   address: '',
@@ -161,6 +162,9 @@ export default function Farmers() {
     } else if (form.phone.replace(/[^\d]/g, '').length < 10) {
       errors.phone = 'Enter a valid phone number (at least 10 digits).';
     }
+    if (!editingFarmer && (!form.password || form.password.length < 6)) {
+      errors.password = 'Initial password must be at least 6 characters.';
+    }
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       errors.email = 'Enter a valid email address.';
     }
@@ -190,6 +194,7 @@ export default function Farmers() {
       name: form.name.trim(),
       phone: form.phone.trim(),
       email: form.email.trim() || undefined,
+      password: !editingFarmer ? form.password : undefined,
       village_id: form.village_id || undefined,
       land_area: form.land_area === '' ? undefined : Number(form.land_area),
       address: form.address.trim() || undefined,
@@ -384,8 +389,21 @@ export default function Farmers() {
               onChange={handleFieldChange}
               error={fieldErrors.email}
               placeholder="Optional email address"
-              disabled={submitting}
+              disabled={submitting || Boolean(editingFarmer)}
             />
+            {!editingFarmer && (
+              <InputField
+                label="Initial Password"
+                name="password"
+                type="password"
+                value={form.password}
+                onChange={handleFieldChange}
+                error={fieldErrors.password}
+                placeholder="Min 6 characters for login account"
+                required
+                disabled={submitting}
+              />
+            )}
             <InputField
               label="Village"
               name="village_id"

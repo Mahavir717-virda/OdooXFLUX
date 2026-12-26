@@ -1,4 +1,4 @@
-import { registerUser, loginUser } from '../services/auth.service.js';
+import { registerUser, loginUser, getUserById } from '../services/auth.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 
 const ALLOWED_ROLES = ['admin', 'manager', 'operator', 'farmer'];
@@ -39,4 +39,21 @@ export async function login(req, res, next) {
   } catch (err) {
     next(err);
   }
+}
+
+export async function me(req, res, next) {
+  try {
+    const userId = req.user?.id || req.user?.userId;
+    const user = await getUserById(userId);
+    if (!user) {
+      return sendError(res, 'User not found.', 404);
+    }
+    return sendSuccess(res, 'User profile fetched successfully', { user });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function logout(req, res) {
+  return sendSuccess(res, 'Logged out successfully', {});
 }

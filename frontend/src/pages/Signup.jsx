@@ -93,6 +93,7 @@ export default function Signup() {
         phone: normalizedPhone,
         email: email.trim(),
         password,
+        role: 'farmer',
       });
 
       if (result.token) {

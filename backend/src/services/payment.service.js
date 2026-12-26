@@ -63,6 +63,26 @@ export async function recordPayment({
   }
 }
 
+export async function listPayments({ invoice_id, payment_method } = {}) {
+  const r = await pool.query(
+    `SELECT p.*,
+            i.booking_id,
+            i.tool_rental_id,
+            u.name AS farmer_name
+     FROM payments p
+     JOIN invoices i ON i.id = p.invoice_id
+     LEFT JOIN bookings b ON b.id = i.booking_id
+     LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id
+     LEFT JOIN farmers f ON f.id = COALESCE(b.farmer_id, tr.farmer_id)
+     LEFT JOIN users u ON u.id = f.user_id
+     WHERE ($1::int IS NULL OR p.invoice_id = $1)
+       AND ($2::text IS NULL OR p.payment_method = $2)
+     ORDER BY p.payment_date DESC, p.id DESC`,
+    [invoice_id || null, payment_method || null]
+  );
+  return r.rows;
+}
+
 export async function paymentHistory(invoiceId) {
   const r = await pool.query(
     'SELECT * FROM payments WHERE invoice_id=$1 ORDER BY payment_date DESC,id DESC',

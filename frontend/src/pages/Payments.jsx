@@ -114,8 +114,8 @@ export default function Payments() {
       errors.amount = 'Enter a payment amount greater than 0.';
     }
     if (!form.payment_date) errors.payment_date = 'Select payment date.';
-    if (form.payment_method === 'UPI' && !form.transaction_reference.trim()) {
-      errors.transaction_reference = 'Transaction reference is recommended for UPI payments.';
+    if (String(form.payment_method).toLowerCase() === 'upi' && !form.transaction_reference.trim()) {
+      errors.transaction_reference = 'Transaction ID is required for UPI payments.';
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -431,7 +431,7 @@ export default function Payments() {
               as="select"
               options={[
                 { value: 'cash', label: 'Cash' },
-                { value: 'UPI', label: 'UPI' },
+                { value: 'upi', label: 'UPI' },
               ]}
               value={form.payment_method}
               onChange={(e) => setForm((p) => ({ ...p, payment_method: e.target.value }))}

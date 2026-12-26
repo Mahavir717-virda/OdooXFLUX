@@ -109,6 +109,18 @@ export async function saveTravelTime(req, res, next) {
   }
 }
 
+export async function listRainfall(req, res, next) {
+  try {
+    return sendSuccess(
+      res,
+      'Rainfall records fetched successfully',
+      await scheduling.listRainfall(req.query)
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
 export async function recordRainfall(req, res, next) {
   try {
     const b = req.body;

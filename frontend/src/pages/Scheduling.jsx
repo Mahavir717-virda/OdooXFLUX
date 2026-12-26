@@ -46,6 +46,7 @@ export default function Scheduling() {
     operator_id: '',
     start_time: '',
     end_time: '',
+    travel_from_village_id: '',
     travel_time_minutes: '',
   });
   const [assignErrors, setAssignErrors] = useState({});
@@ -62,7 +63,7 @@ export default function Scheduling() {
           schedulingApi.getSchedule(dateParams),
           schedulingApi.getAvailability(dateParams),
           schedulingApi.getConflicts(dateParams).catch(() => []),
-          bookingsApi.list({ status: 'Pending', ...dateParams }).catch(() => []),
+          bookingsApi.listPending().catch(() => []),
           operatorsApi.list().catch(() => []),
           villagesApi.list().catch(() => []),
         ]);
@@ -86,7 +87,7 @@ export default function Scheduling() {
       schedulingApi.getSchedule(dateParams),
       schedulingApi.getAvailability(dateParams),
       schedulingApi.getConflicts(dateParams).catch(() => []),
-      bookingsApi.list({ status: 'Pending', ...dateParams }).catch(() => []),
+      bookingsApi.listPending().catch(() => []),
       operatorsApi.list().catch(() => []),
       villagesApi.list().catch(() => []),
     ])
@@ -122,6 +123,7 @@ export default function Scheduling() {
       end_time: booking.requested_date
         ? `${String(booking.requested_date).slice(0, 10)}T12:00`
         : '',
+      travel_from_village_id: '',
       travel_time_minutes: '',
     });
     setAssignErrors({});
@@ -159,6 +161,7 @@ export default function Scheduling() {
         operator_id: assignForm.operator_id,
         start_time: assignForm.start_time,
         end_time: assignForm.end_time,
+        travel_from_village_id: assignForm.travel_from_village_id || undefined,
         travel_time_minutes:
           assignForm.travel_time_minutes === ''
             ? undefined
@@ -560,15 +563,19 @@ export default function Scheduling() {
               disabled={assignSubmitting}
             />
             <InputField
-              label="Estimated Travel Time (Minutes)"
-              name="travel_time_minutes"
-              type="number"
-              min="0"
-              placeholder="e.g. 25"
-              value={assignForm.travel_time_minutes}
+              label="Travel From Village (Optional)"
+              name="travel_from_village_id"
+              as="select"
+              placeholder="Same village / no travel lookup"
+              options={villages.map((v) => ({
+                value: String(getId(v)),
+                label: v.district ? `${v.name} (${v.district})` : v.name,
+              }))}
+              value={assignForm.travel_from_village_id}
               onChange={(e) =>
-                setAssignForm((p) => ({ ...p, travel_time_minutes: e.target.value }))
+                setAssignForm((p) => ({ ...p, travel_from_village_id: e.target.value }))
               }
+              helperText="Backend calculates travel minutes when a village route is configured."
               fullWidth
               disabled={assignSubmitting}
             />

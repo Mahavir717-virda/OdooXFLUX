@@ -7,6 +7,7 @@ const r = Router();
 
 r.use(authMiddleware);
 
+r.get('/', allowRoles('admin', 'manager', 'operator', 'farmer'), c.list);
 r.get('/assigned', allowRoles('operator'), c.assigned);
 r.get('/:bookingId', allowRoles('admin', 'manager', 'operator', 'farmer'), c.details);
 r.post('/:bookingId/start', allowRoles('operator'), c.start);

@@ -26,7 +26,7 @@ const EMPTY_CHECKOUT = {
 const EMPTY_RETURN = {
   return_date: '',
   condition_after: 'Good',
-  late_fee: '0',
+  late_fee: '',
   damage_deduction: '0',
   notes: '',
 };
@@ -110,7 +110,13 @@ export default function ToolRentals() {
     () =>
       rentals.filter((r) => {
         const s = String(r.status || '').toLowerCase();
-        return s === 'rented' || s === 'active' || s === 'checked out' || s === 'overdue';
+        return (
+          s === 'rented' ||
+          s === 'active' ||
+          s === 'checked out' ||
+          s === 'checked_out' ||
+          s === 'overdue'
+        );
       }),
     [rentals]
   );
@@ -187,13 +193,27 @@ export default function ToolRentals() {
     setReturnError('');
   };
 
+  const estimatedLateFee = useMemo(() => {
+    if (!returningRental) return 0;
+    if (returnForm.late_fee !== '') return Math.max(0, Number(returnForm.late_fee || 0));
+    const expected = returningRental.expected_return_date
+      ? String(returningRental.expected_return_date).slice(0, 10)
+      : '';
+    const actual = returnForm.return_date;
+    if (!expected || !actual || actual <= expected) return 0;
+    const diffDays = Math.round(
+      (new Date(actual) - new Date(expected)) / (1000 * 60 * 60 * 24)
+    );
+    const dailyRate = Number(returningRental.daily_rate ?? 300);
+    return Math.max(0, diffDays * dailyRate);
+  }, [returningRental, returnForm.late_fee, returnForm.return_date]);
+
   const computedRefund = useMemo(() => {
     if (!returningRental) return 0;
     const deposit = Number(returningRental.deposit_amount ?? 0);
-    const lateFee = Number(returnForm.late_fee || 0);
     const damage = Number(returnForm.damage_deduction || 0);
-    return Math.max(0, deposit - lateFee - damage);
-  }, [returningRental, returnForm.late_fee, returnForm.damage_deduction]);
+    return Math.max(0, deposit - estimatedLateFee - damage);
+  }, [returningRental, estimatedLateFee, returnForm.damage_deduction]);
 
   const handleReturnSubmit = async (e) => {
     e.preventDefault();
@@ -202,7 +222,9 @@ export default function ToolRentals() {
     if (!returnForm.condition_after.trim()) {
       errors.condition_after = 'Record tool condition after return.';
     }
-    if (Number(returnForm.late_fee) < 0) errors.late_fee = 'Cannot be negative.';
+    if (returnForm.late_fee !== '' && Number(returnForm.late_fee) < 0) {
+      errors.late_fee = 'Cannot be negative.';
+    }
     if (Number(returnForm.damage_deduction) < 0) {
       errors.damage_deduction = 'Cannot be negative.';
     }
@@ -214,11 +236,11 @@ export default function ToolRentals() {
     setSuccess('');
     try {
       await toolRentalsApi.returnTool(getId(returningRental), {
+        actual_return_date: returnForm.return_date,
         return_date: returnForm.return_date,
         condition_after: returnForm.condition_after.trim(),
-        late_fee: Number(returnForm.late_fee || 0),
+        late_fee: returnForm.late_fee === '' ? undefined : Number(returnForm.late_fee),
         damage_deduction: Number(returnForm.damage_deduction || 0),
-        refund_amount: computedRefund,
         notes: returnForm.notes.trim() || undefined,
       });
       setSuccess('Tool return recorded successfully.');
@@ -577,13 +599,15 @@ export default function ToolRentals() {
               disabled={returning}
             />
             <InputField
-              label="Late Fee (₹)"
+              label="Late Fee (₹) — optional override"
               name="late_fee"
               type="number"
               min="0"
+              placeholder={`Auto: ₹${estimatedLateFee.toFixed(2)}`}
               value={returnForm.late_fee}
               onChange={(e) => setReturnForm((p) => ({ ...p, late_fee: e.target.value }))}
               error={returnErrors.late_fee}
+              helperText="Leave blank to let the backend calculate late fee automatically."
               disabled={returning}
             />
             <InputField

@@ -4,6 +4,18 @@ import { sendError, sendSuccess } from '../utils/response.js';
 const nonNegative = (v) =>
   v === undefined || v === null || (Number.isFinite(Number(v)) && Number(v) >= 0);
 
+export async function list(req, res, next) {
+  try {
+    return sendSuccess(
+      res,
+      'Work tracking records fetched successfully',
+      await work.listWorkLogs(req.user)
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
 export async function assigned(req, res, next) {
   try {
     return sendSuccess(

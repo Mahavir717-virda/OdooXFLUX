@@ -247,6 +247,20 @@ export async function upsertTravelTime({
   return result.rows[0];
 }
 
+export async function listRainfall({ village_id } = {}) {
+  const r = await pool.query(
+    `SELECT rr.*,
+            v.name AS village_name,
+            COALESCE(SUM(rr.rainfall_mm) OVER (PARTITION BY rr.village_id), 0) AS accumulated_rainfall_mm
+     FROM rainfall_records rr
+     JOIN villages v ON v.id = rr.village_id
+     WHERE ($1::int IS NULL OR rr.village_id = $1)
+     ORDER BY rr.recorded_date DESC, rr.id DESC`,
+    [village_id || null]
+  );
+  return r.rows;
+}
+
 export async function rainfall({ village_id, rainfall_mm, recorded_date }) {
   const r = await pool.query(
     'INSERT INTO rainfall_records (village_id,rainfall_mm,recorded_date) VALUES ($1,$2,$3) RETURNING *',

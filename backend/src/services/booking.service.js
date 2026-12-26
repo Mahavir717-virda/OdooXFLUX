@@ -49,6 +49,20 @@ export async function listBookings(filters = {}) {
   if (filters.farmer_id) add('b.farmer_id', filters.farmer_id);
   if (filters.equipment_type) add('b.equipment_type', filters.equipment_type);
   if (filters.status) add('b.status', filters.status);
+  if (filters.farmer_user_id) add('f.user_id', filters.farmer_user_id);
+  if (filters.operator_user_id) {
+    values.push(filters.operator_user_id);
+    conditions.push(
+      `EXISTS (
+         SELECT 1
+         FROM booking_assignments ba
+         JOIN operators o ON o.id = ba.operator_id
+         WHERE ba.booking_id = b.id
+           AND o.user_id = $${values.length}
+           AND ba.status <> 'cancelled'
+       )`
+    );
+  }
   const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
   // First-come first-served by recorded request date; requested service date is
   // the transparent secondary key when requests arrive on the same date.

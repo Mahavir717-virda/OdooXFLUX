@@ -19,6 +19,78 @@ async function operatorAssignment(client, bookingId, userId, lock = false) {
   return r.rows[0] || null;
 }
 
+export async function listWorkLogs(user) {
+  const baseSql = `
+    SELECT b.id AS booking_id,
+           b.farmer_id,
+           b.village_id,
+           b.equipment_type,
+           b.crop,
+           b.area_acres AS planned_area_acres,
+           b.requested_date,
+           b.status AS booking_status,
+           ba.id AS assignment_id,
+           ba.start_time,
+           ba.end_time,
+           ba.status AS assignment_status,
+           e.name AS equipment_name,
+           e.meter_reading AS equipment_meter_reading,
+           fu.name AS farmer_name,
+           v.name AS village_name,
+           ou.name AS operator_name,
+           w.id AS work_log_id,
+           w.start_meter,
+           w.end_meter,
+           w.actual_hours,
+           w.actual_area_acres,
+           w.photo_url,
+           COALESCE(w.farmer_confirmed, FALSE) AS farmer_confirmed,
+           w.completed_at,
+           CASE
+             WHEN w.completed_at IS NOT NULL THEN 'completed'
+             WHEN w.id IS NOT NULL THEN 'in_progress'
+             ELSE COALESCE(ba.status, b.status)
+           END AS status
+    FROM bookings b
+    LEFT JOIN booking_assignments ba
+      ON ba.booking_id = b.id AND ba.status <> 'cancelled'
+    LEFT JOIN work_logs w ON w.booking_id = b.id
+    LEFT JOIN equipment e ON e.id = ba.equipment_id
+    LEFT JOIN operators o ON o.id = ba.operator_id
+    LEFT JOIN users ou ON ou.id = o.user_id
+    JOIN farmers f ON f.id = b.farmer_id
+    JOIN users fu ON fu.id = f.user_id
+    LEFT JOIN villages v ON v.id = b.village_id
+  `;
+
+  if (user.role === 'operator') {
+    const r = await pool.query(
+      `${baseSql}
+       WHERE o.user_id = $1
+       ORDER BY ba.start_time DESC NULLS LAST, b.id DESC`,
+      [user.id]
+    );
+    return r.rows;
+  }
+
+  if (user.role === 'farmer') {
+    const r = await pool.query(
+      `${baseSql}
+       WHERE f.user_id = $1
+       ORDER BY b.requested_date DESC, b.id DESC`,
+      [user.id]
+    );
+    return r.rows;
+  }
+
+  const r = await pool.query(
+    `${baseSql}
+     WHERE ba.id IS NOT NULL OR w.id IS NOT NULL
+     ORDER BY ba.start_time DESC NULLS LAST, b.id DESC`
+  );
+  return r.rows;
+}
+
 export async function assignedBookings(userId) {
   const r = await pool.query(
     `SELECT b.*,
