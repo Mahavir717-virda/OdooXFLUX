@@ -1,0 +1,71 @@
+import pool from '../config/db.js';
+
+export async function createFarmer({ user_id, village_id, address }) {
+  const result = await pool.query(
+    `INSERT INTO farmers (user_id, village_id, address)
+     VALUES ($1, $2, $3)
+     RETURNING *`,
+    [user_id, village_id || null, address || null]
+  );
+  return result.rows[0];
+}
+
+export async function getAllFarmers() {
+  const result = await pool.query(
+    `SELECT f.id, f.user_id, u.name, u.email, u.phone,
+            f.village_id, v.name AS village_name, v.district,
+            f.address, f.created_at
+     FROM farmers f
+     JOIN users u ON u.id = f.user_id
+     LEFT JOIN villages v ON v.id = f.village_id
+     ORDER BY f.id ASC`
+  );
+  return result.rows;
+}
+
+export async function getFarmerById(id) {
+  const result = await pool.query(
+    `SELECT f.id, f.user_id, u.name, u.email, u.phone,
+            f.village_id, v.name AS village_name, v.district,
+            f.address, f.created_at
+     FROM farmers f
+     JOIN users u ON u.id = f.user_id
+     LEFT JOIN villages v ON v.id = f.village_id
+     WHERE f.id = $1`,
+    [id]
+  );
+  return result.rows[0] || null;
+}
+
+export async function updateFarmer(id, { village_id, address }) {
+  const result = await pool.query(
+    `UPDATE farmers
+     SET village_id = COALESCE($1, village_id),
+         address = COALESCE($2, address)
+     WHERE id = $3
+     RETURNING *`,
+    [village_id || null, address || null, id]
+  );
+  return result.rows[0] || null;
+}
+
+export async function getFarmerBookings(id) {
+  const farmer = await getFarmerById(id);
+  if (!farmer) {
+    return null;
+  }
+
+  const bookingsResult = await pool.query(
+    `SELECT id, equipment_type, booking_date, requested_date,
+            area_acres, crop, request_source, status, notes, created_at
+     FROM bookings
+     WHERE farmer_id = $1
+     ORDER BY booking_date DESC, id DESC`,
+    [id]
+  );
+
+  return {
+    farmer,
+    bookings: bookingsResult.rows,
+  };
+}

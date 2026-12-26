@@ -4,6 +4,12 @@ import pool from './config/db.js';
 import { sendSuccess } from './utils/response.js';
 import { notFoundHandler, errorHandler } from './middleware/error.middleware.js';
 
+import authRoutes from './routes/auth.routes.js';
+import villageRoutes from './routes/village.routes.js';
+import farmerRoutes from './routes/farmer.routes.js';
+import operatorRoutes from './routes/operator.routes.js';
+import equipmentRoutes from './routes/equipment.routes.js';
+
 const app = express();
 
 // Global middleware
@@ -30,6 +36,13 @@ app.get('/api/v1/health/db', async function (req, res, next) {
     next(err);
   }
 });
+
+// API Routes
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/villages', villageRoutes);
+app.use('/api/v1/farmers', farmerRoutes);
+app.use('/api/v1/operators', operatorRoutes);
+app.use('/api/v1/equipment', equipmentRoutes);
 
 // 404 and centralized error handling
 app.use(notFoundHandler);
