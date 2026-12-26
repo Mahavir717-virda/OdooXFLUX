@@ -1,20 +1,17 @@
-import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
   BarChart3,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
   Languages,
   Receipt,
-  Sprout,
   UserCog,
   Users,
   Wrench,
 } from 'lucide-react';
 import PublicNavbar from '../components/PublicNavbar';
 import Footer from '../components/Footer';
-import heroAgri from '../assets/hero-agri.jpg';
+import DhartiHero from '../components/DhartiHero';
 
 const FEATURES = [
   {
@@ -95,41 +92,10 @@ export default function LandingPage() {
     <div className="landing-page">
       <PublicNavbar />
 
-      {/* Hero Section */}
-      <section
-        id="home"
-        className="hero-section"
-        style={{ backgroundImage: `url(${heroAgri})` }}
-      >
-        <div className="hero-overlay" aria-hidden="true" />
-        <div className="landing-container" style={{ width: '100%' }}>
-          <div className="hero-content">
-            <div className="hero-eyebrow">
-              <Sprout size={15} aria-hidden="true" />
-              <span>Agricultural Equipment Rental Platform</span>
-            </div>
-            <h1 className="hero-title">
-              Smart Agricultural Equipment Rental, Made Simple.
-            </h1>
-            <p className="hero-subtitle">
-              Empowering farmers with easy access to tractors, harvesters, seed
-              drills and essential farming equipment through one simple platform.
-            </p>
-            <div className="hero-actions">
-              <Link to="/signup" className="btn btn-lg hero-btn-primary">
-                Get Started
-                <ArrowRight size={17} aria-hidden="true" />
-              </Link>
-              <a href="#features" className="btn btn-lg hero-btn-outline">
-                Explore Features
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
+      <DhartiHero />
 
       {/* Features Section */}
-      <section id="features" className="section section-cream">
+      <section id="features" className="section">
         <div className="landing-container">
           <div className="section-header">
             <span className="section-kicker">Platform Features</span>
@@ -181,7 +147,7 @@ export default function LandingPage() {
       </section>
 
       {/* About Section */}
-      <section id="about" className="section section-soft">
+      <section id="about" className="section">
         <div className="landing-container">
           <div className="about-grid">
             <div>
