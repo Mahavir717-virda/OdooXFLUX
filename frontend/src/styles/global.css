@@ -2838,3 +2838,90 @@ p {
     padding-right: 18px;
   }
 }
+
+/* Smooth Open Animations for All Edit Boxes & Modals */
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    backdrop-filter: blur(2px);
+  }
+}
+
+@keyframes modalDialogIn {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.94);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.008);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalFieldIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-backdrop {
+  animation: modalBackdropIn 0.22s ease-out both;
+}
+
+.modal-dialog {
+  transform-origin: center 45%;
+  animation: modalDialogIn 0.34s cubic-bezier(0.22, 1.15, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.modal-header {
+  animation: modalFieldIn 0.26s ease-out 0.04s both;
+}
+
+.modal-body .form-field,
+.modal-body .detail-item {
+  animation: modalFieldIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-body .form-field:nth-child(1),
+.modal-body .detail-item:nth-child(1) { animation-delay: 0.05s; }
+.modal-body .form-field:nth-child(2),
+.modal-body .detail-item:nth-child(2) { animation-delay: 0.08s; }
+.modal-body .form-field:nth-child(3),
+.modal-body .detail-item:nth-child(3) { animation-delay: 0.11s; }
+.modal-body .form-field:nth-child(4),
+.modal-body .detail-item:nth-child(4) { animation-delay: 0.14s; }
+.modal-body .form-field:nth-child(5),
+.modal-body .detail-item:nth-child(5) { animation-delay: 0.17s; }
+.modal-body .form-field:nth-child(6),
+.modal-body .detail-item:nth-child(6) { animation-delay: 0.2s; }
+.modal-body .form-field:nth-child(n+7),
+.modal-body .detail-item:nth-child(n+7) { animation-delay: 0.23s; }
+
+.modal-footer {
+  animation: modalFieldIn 0.28s ease-out 0.16s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal-dialog,
+  .modal-header,
+  .modal-body .form-field,
+  .modal-body .detail-item,
+  .modal-footer {
+    animation: none !important;
+  }
+}
