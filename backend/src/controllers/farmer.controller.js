@@ -35,6 +35,9 @@ export async function getById(req, res, next) {
     if (!farmer) {
       return sendError(res, 'Farmer not found.', 404);
     }
+    if (req.user.role === 'farmer' && farmer.user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only view your own profile.', 403);
+    }
     return sendSuccess(res, 'Farmer fetched successfully', farmer);
   } catch (err) {
     next(err);
@@ -43,13 +46,16 @@ export async function getById(req, res, next) {
 
 export async function update(req, res, next) {
   try {
-    const { village_id, address } = req.body;
-    const farmer = await updateFarmer(req.params.id, { village_id, address });
-
-    if (!farmer) {
+    const existing = await getFarmerById(req.params.id);
+    if (!existing) {
       return sendError(res, 'Farmer not found.', 404);
     }
+    if (req.user.role === 'farmer' && existing.user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only edit your own profile.', 403);
+    }
 
+    const { village_id, address } = req.body;
+    const farmer = await updateFarmer(req.params.id, { village_id, address });
     return sendSuccess(res, 'Farmer updated successfully', farmer);
   } catch (err) {
     next(err);
@@ -61,6 +67,9 @@ export async function bookings(req, res, next) {
     const data = await getFarmerBookings(req.params.id);
     if (!data) {
       return sendError(res, 'Farmer not found.', 404);
+    }
+    if (req.user.role === 'farmer' && data.farmer.user_id !== req.user.id) {
+      return sendError(res, 'Access denied. You can only view your own bookings.', 403);
     }
     return sendSuccess(res, 'Farmer booking history fetched successfully', data);
   } catch (err) {
