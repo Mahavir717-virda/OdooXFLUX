@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   ClipboardList,
+  Flag,
   RefreshCw,
   Timer,
   Tractor,
@@ -14,6 +15,7 @@ import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
+import ActionMenu from '../components/ActionMenu';
 import RainfallPanel from '../components/RainfallPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { formatLabel } from '../config/bookingOptions';
@@ -525,35 +527,28 @@ export default function Scheduling() {
     {
       key: 'actions',
       label: 'Action',
-      render: (row) => (
-        <div className="row-actions">
-          {canApprovePriority && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openPriorityModal(row)}
-              >
-                Priority
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={UserCheck}
-                disabled={noOperatorsAvailable}
-                title={
-                  noOperatorsAvailable
-                    ? 'Cannot schedule: no operators are currently available'
-                    : 'Assign equipment and operator'
-                }
-                onClick={() => openAssignModal(row)}
-              >
-                Assign
-              </Button>
-            </>
-          )}
-        </div>
-      ),
+      render: (row) =>
+        canApprovePriority ? (
+          <ActionMenu
+            label="Booking actions"
+            items={[
+              {
+                label: 'Priority',
+                icon: Flag,
+                onClick: () => openPriorityModal(row),
+              },
+              {
+                label: 'Assign',
+                icon: UserCheck,
+                disabled: noOperatorsAvailable,
+                title: noOperatorsAvailable
+                  ? 'Cannot schedule: no operators are currently available'
+                  : 'Assign equipment and operator',
+                onClick: () => openAssignModal(row),
+              },
+            ]}
+          />
+        ) : null,
     },
   ];
 

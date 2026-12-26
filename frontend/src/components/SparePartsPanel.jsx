@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Package, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { Package, PackagePlus, Pencil, Plus, RefreshCw } from 'lucide-react';
 import DataTable from './DataTable';
 import Button from './Button';
 import InputField from './InputField';
 import Modal from './Modal';
 import StatusBadge from './StatusBadge';
+import ActionMenu from './ActionMenu';
 import { ErrorBanner, SuccessBanner } from './StateMessage';
 import { sparePartsApi } from '../services/api';
 
@@ -205,27 +206,25 @@ export default function SparePartsPanel() {
       key: 'actions',
       label: 'Action',
       render: (row) => (
-        <div className="row-actions">
-          <Button
-            variant="outline"
-            size="sm"
-            icon={Pencil}
-            onClick={() => openEditPart(row)}
-          >
-            Edit
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setUpdatingPart(row);
-              setNewQty(String(row.quantity ?? row.stock ?? 0));
-              setQtyError('');
-            }}
-          >
-            Update Qty
-          </Button>
-        </div>
+        <ActionMenu
+          label="Spare part actions"
+          items={[
+            {
+              label: 'Edit',
+              icon: Pencil,
+              onClick: () => openEditPart(row),
+            },
+            {
+              label: 'Update Qty',
+              icon: PackagePlus,
+              onClick: () => {
+                setUpdatingPart(row);
+                setNewQty(String(row.quantity ?? row.stock ?? 0));
+                setQtyError('');
+              },
+            },
+          ]}
+        />
       ),
     },
   ];

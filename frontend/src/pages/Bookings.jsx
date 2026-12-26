@@ -13,6 +13,7 @@ import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
+import ActionMenu from '../components/ActionMenu';
 import BookingFormModal from '../components/BookingFormModal';
 import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
@@ -298,48 +299,37 @@ export default function Bookings() {
       render: (row) => {
         const isCancelled = String(row.status || '').toLowerCase() === 'cancelled';
         const isCompleted = String(row.status || '').toLowerCase() === 'completed';
-        return (
-          <div className="row-actions">
-            <button
-              type="button"
-              className="icon-btn"
-              title="View details"
-              aria-label="View booking details"
-              onClick={() => setViewingBooking(row)}
-            >
-              <Eye size={15} />
-            </button>
-            {!isCancelled && !isCompleted && (
-              <>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title="Edit booking"
-                  aria-label="Edit booking"
-                  onClick={() => {
-                    setEditingBooking(row);
-                    setFormError('');
-                    setFormOpen(true);
-                  }}
-                >
-                  <Pencil size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title="Cancel booking"
-                  aria-label="Cancel booking"
-                  onClick={() => {
-                    setCancellingBooking(row);
-                    setCancelReason('');
-                  }}
-                >
-                  <Ban size={15} />
-                </button>
-              </>
-            )}
-          </div>
-        );
+        const items = [
+          {
+            label: 'View Details',
+            icon: Eye,
+            onClick: () => setViewingBooking(row),
+          },
+        ];
+        if (!isCancelled && !isCompleted) {
+          items.push(
+            {
+              label: 'Edit Booking',
+              icon: Pencil,
+              onClick: () => {
+                setEditingBooking(row);
+                setFormError('');
+                setFormOpen(true);
+              },
+            },
+            { type: 'separator' },
+            {
+              label: 'Cancel Booking',
+              icon: Ban,
+              variant: 'destructive',
+              onClick: () => {
+                setCancellingBooking(row);
+                setCancelReason('');
+              },
+            }
+          );
+        }
+        return <ActionMenu items={items} label="Booking actions" />;
       },
     },
   ];

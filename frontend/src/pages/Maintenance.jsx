@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   History,
+  Package,
   Pencil,
   Plus,
   RefreshCw,
@@ -14,6 +16,7 @@ import DashboardCard from '../components/DashboardCard';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
+import ActionMenu from '../components/ActionMenu';
 import SparePartsPanel from '../components/SparePartsPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { formatLabel } from '../config/bookingOptions';
@@ -370,37 +373,34 @@ export default function Maintenance() {
     {
       key: 'actions',
       label: 'Actions',
-      render: (row) => (
-        <div className="row-actions">
-          <Button
-            variant="outline"
-            size="sm"
-            icon={Pencil}
-            onClick={() => openEditModal(row)}
-          >
-            Edit
-          </Button>
-          {String(row.status || '').toLowerCase() !== 'completed' && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                try {
-                  await maintenanceApi.update(getId(row), { status: 'completed' });
-                  setSuccess('Maintenance marked completed.');
-                  await loadData();
-                } catch (err) {
-                  setError(err?.message || 'Failed to update status.');
-                }
-              }}
-            >
-              Complete
-            </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={async () => {
+      render: (row) => {
+        const items = [
+          {
+            label: 'Edit',
+            icon: Pencil,
+            onClick: () => openEditModal(row),
+          },
+        ];
+        if (String(row.status || '').toLowerCase() !== 'completed') {
+          items.push({
+            label: 'Complete',
+            icon: CheckCircle2,
+            onClick: async () => {
+              try {
+                await maintenanceApi.update(getId(row), { status: 'completed' });
+                setSuccess('Maintenance marked completed.');
+                await loadData();
+              } catch (err) {
+                setError(err?.message || 'Failed to update status.');
+              }
+            },
+          });
+        }
+        items.push(
+          {
+            label: 'Use Part',
+            icon: Package,
+            onClick: async () => {
               setPartModalRow(row);
               setPartForm({ spare_part_id: '', quantity_used: '1' });
               setPartErrors({});
@@ -410,15 +410,17 @@ export default function Maintenance() {
               } catch (err) {
                 setPartError(err?.message || 'Failed to load spare parts.');
               }
-            }}
-          >
-            Use Part
-          </Button>
-          <Button variant="outline" size="sm" icon={History} onClick={() => openHistory(row)}>
-            History
-          </Button>
-        </div>
-      ),
+            },
+          },
+          { type: 'separator' },
+          {
+            label: 'History',
+            icon: History,
+            onClick: () => openHistory(row),
+          }
+        );
+        return <ActionMenu items={items} label="Maintenance actions" />;
+      },
     },
   ];
 
