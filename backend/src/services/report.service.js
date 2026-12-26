@@ -39,7 +39,8 @@ export async function dashboard({ from_date, to_date, season } = {}) {
       `SELECT COALESCE(SUM(amount) FILTER (WHERE payment_date::date = CURRENT_DATE), 0) AS income_today,
               COALESCE(SUM(amount) FILTER (WHERE payment_date::date >= date_trunc('week', CURRENT_DATE)::date), 0) AS income_this_week,
               COALESCE(SUM(amount) FILTER (WHERE payment_date::date BETWEEN $1 AND $2), 0) AS income_this_season
-       FROM payments`,
+       FROM payments
+       WHERE COALESCE(is_reversed, FALSE) = FALSE`,
       [rangeFrom, rangeTo]
     ),
     one(
@@ -134,12 +135,12 @@ export async function dashboard({ from_date, to_date, season } = {}) {
          SELECT b.farmer_id, i.balance_amount
          FROM invoices i
          JOIN bookings b ON b.id = i.booking_id
-         WHERE i.status IN ('unpaid', 'partial')
+         WHERE i.status IN ('unpaid', 'partial', 'overdue')
          UNION ALL
          SELECT tr.farmer_id, i.balance_amount
          FROM invoices i
          JOIN tool_rentals tr ON tr.id = i.tool_rental_id
-         WHERE i.status IN ('unpaid', 'partial')
+         WHERE i.status IN ('unpaid', 'partial', 'overdue')
        ) d ON d.farmer_id = f.id
        GROUP BY v.id, v.name
        ORDER BY outstanding_amount DESC`
@@ -148,6 +149,7 @@ export async function dashboard({ from_date, to_date, season } = {}) {
       `SELECT payment_method, COALESCE(SUM(amount), 0) AS amount
        FROM payments
        WHERE payment_method IN ('cash', 'upi')
+         AND COALESCE(is_reversed, FALSE) = FALSE
          AND payment_date::date BETWEEN $1 AND $2
        GROUP BY payment_method`,
       [rangeFrom, rangeTo]
@@ -192,7 +194,7 @@ export async function dashboard({ from_date, to_date, season } = {}) {
   const outstanding = await one(
     `SELECT COALESCE(SUM(balance_amount), 0) AS total_outstanding
      FROM invoices
-     WHERE status IN ('unpaid', 'partial')`
+     WHERE status IN ('unpaid', 'partial', 'overdue')`
   );
 
   return {

@@ -16,6 +16,7 @@ let mockWages = [...wagesMockData];
 let mockWageHistory = [...wageHistoryMockData];
 let mockSubsidies = [...subsidiesMockData];
 let mockNotifications = [];
+let mockReminders = [];
 
 function escapePdfText(text) {
   return String(text ?? '')
@@ -402,17 +403,109 @@ export const settingsApi = {
 };
 
 export const paymentsApi = {
-  list: async (params) => {
+  getSummary: async () => {
     if (USE_MOCK_DATA) {
-      return [...mockPayments];
+      const today = new Date().toISOString().slice(0, 10);
+      const activePay = mockPayments.filter(
+        (p) => !p.is_reversed && p.verification_status !== 'reversed'
+      );
+      const activeInv = mockInvoices.filter(
+        (i) => !['cancelled', 'draft'].includes(String(i.status || '').toLowerCase())
+      );
+      return {
+        total_collected: activePay.reduce((s, p) => s + Number(p.amount ?? 0), 0),
+        today_collections: activePay
+          .filter((p) => String(p.payment_date || '').slice(0, 10) === today)
+          .reduce((s, p) => s + Number(p.amount ?? 0), 0),
+        cash_collections: activePay
+          .filter((p) => String(p.payment_method || '').toLowerCase() === 'cash')
+          .reduce((s, p) => s + Number(p.amount ?? 0), 0),
+        upi_collections: activePay
+          .filter((p) => String(p.payment_method || '').toLowerCase() === 'upi')
+          .reduce((s, p) => s + Number(p.amount ?? 0), 0),
+        pending_amount: activeInv.reduce((s, i) => s + Number(i.balance_amount ?? 0), 0),
+        partially_paid_invoices: activeInv.filter(
+          (i) => String(i.status || '').toLowerCase() === 'partial' && Number(i.balance_amount ?? 0) > 0
+        ).length,
+      };
+    }
+    return unwrapData(await api.get(`${endpoints.payments}/summary`));
+  },
+
+  list: async (params = {}) => {
+    if (USE_MOCK_DATA) {
+      const q = String(params.search || '').trim().toLowerCase();
+      return mockPayments
+        .map((p) => ({
+          ...p,
+          verification_status:
+            p.verification_status ||
+            (String(p.payment_method || '').toLowerCase() === 'upi'
+              ? 'pending_verification'
+              : 'verified'),
+          recorded_by_name: p.recorded_by_name || 'Admin',
+        }))
+        .filter((p) => {
+          if (params.payment_method && String(p.payment_method).toLowerCase() !== String(params.payment_method).toLowerCase()) return false;
+          if (params.verification_status && String(p.verification_status).toLowerCase() !== String(params.verification_status).toLowerCase()) return false;
+          if (params.payment_date && String(p.payment_date || '').slice(0, 10) !== params.payment_date) return false;
+          if (params.invoice_id && String(p.invoice_id) !== String(params.invoice_id)) return false;
+          if (q) {
+            const hay = [
+              p.receipt_number,
+              p.id,
+              p.farmer_name,
+              p.invoice_number,
+              p.transaction_reference,
+              p.transaction_id,
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
     }
     return unwrapList(await api.get(endpoints.payments, { params })).map(
       normalizePayment
     );
   },
 
+  getById: async (id) => {
+    if (USE_MOCK_DATA) {
+      const p = mockPayments.find((x) => String(x.id) === String(id));
+      return p
+        ? {
+            ...p,
+            verification_status:
+              p.verification_status ||
+              (String(p.payment_method || '').toLowerCase() === 'upi'
+                ? 'pending_verification'
+                : 'verified'),
+            recorded_by_name: p.recorded_by_name || 'Admin',
+          }
+        : null;
+    }
+    return normalizePayment(unwrapData(await api.get(`${endpoints.payments}/${id}`)));
+  },
+
   listByInvoice: async (invoiceId) => {
+    if (USE_MOCK_DATA) {
+      return mockPayments.filter((p) => String(p.invoice_id) === String(invoiceId));
+    }
     return unwrapList(await api.get(`${endpoints.payments}/invoices/${invoiceId}`)).map(
+      normalizePayment
+    );
+  },
+
+  listByFarmer: async (farmerId) => {
+    if (USE_MOCK_DATA) {
+      return mockPayments.filter(
+        (p) => String(p.farmer_id) === String(farmerId)
+      );
+    }
+    return unwrapList(await api.get(`${endpoints.payments}/farmers/${farmerId}`)).map(
       normalizePayment
     );
   },
@@ -420,14 +513,41 @@ export const paymentsApi = {
   create: async (payload) => {
     if (USE_MOCK_DATA) {
       const inv = mockInvoices.find((i) => String(i.id) === String(payload.invoice_id));
+      const method = String(payload.payment_method || 'cash').toLowerCase();
+      const amount = Number(payload.amount);
+      const balance = Number(inv?.balance_amount ?? inv?.total_amount ?? 0);
+      if (inv && amount > balance) {
+        throw { message: 'Payment amount cannot exceed the outstanding balance.' };
+      }
       const newPayment = {
         id: Date.now(),
-        receipt_number: `RCP-${Math.floor(500 + Math.random() * 500)}`,
-        invoice_number: inv?.invoice_number || '—',
+        receipt_number: `RCP-${new Date().getFullYear()}-${String(mockPayments.length + 1).padStart(4, '0')}`,
+        invoice_id: Number(payload.invoice_id),
+        invoice_number: inv?.invoice_number || `INV-${payload.invoice_id}`,
+        farmer_id: inv?.farmer_id ?? null,
         farmer_name: inv?.farmer_name || 'Farmer',
-        ...payload,
+        village_name: inv?.village_name || '—',
+        amount,
+        payment_method: method,
+        transaction_reference: payload.transaction_reference || '',
+        transaction_id: payload.transaction_reference || '',
+        payment_date: payload.payment_date || new Date().toISOString().slice(0, 10),
+        notes: payload.notes || '',
+        verification_status: method === 'upi' ? 'pending_verification' : 'verified',
+        is_reversed: false,
+        recorded_by_name: 'Admin',
       };
       mockPayments = [newPayment, ...mockPayments];
+      if (inv) {
+        const nextPaid = Number(((Number(inv.paid_amount ?? 0)) + amount).toFixed(2));
+        const nextBal = Math.max(0, Number((Number(inv.total_amount ?? 0) - nextPaid).toFixed(2)));
+        const nextStatus = nextBal <= 0 ? 'paid' : 'partial';
+        mockInvoices = mockInvoices.map((i) =>
+          String(i.id) === String(inv.id)
+            ? { ...i, paid_amount: nextPaid, balance_amount: nextBal, status: nextStatus }
+            : i
+        );
+      }
       return newPayment;
     }
     const method = String(payload.payment_method || 'cash').toLowerCase();
@@ -439,8 +559,81 @@ export const paymentsApi = {
           amount: Number(payload.amount),
           payment_method: method,
           transaction_id: method === 'upi' ? txId : txId || null,
+          payment_date: payload.payment_date || undefined,
+          notes: payload.notes || undefined,
+          proof_url: payload.proof_url || undefined,
+          idempotency_key: payload.idempotency_key || undefined,
         })
       )
+    );
+  },
+
+  verify: async (id, notes = '') => {
+    if (USE_MOCK_DATA) {
+      let updated = null;
+      mockPayments = mockPayments.map((p) => {
+        if (String(p.id) !== String(id)) return p;
+        updated = {
+          ...p,
+          verification_status: 'verified',
+          verified_by_name: 'Admin',
+          verified_at: new Date().toISOString(),
+          notes: notes || p.notes,
+        };
+        return updated;
+      });
+      return updated;
+    }
+    return normalizePayment(
+      unwrapData(await api.post(`${endpoints.payments}/${id}/verify`, { notes }))
+    );
+  },
+
+  updateNotes: async (id, notes) => {
+    if (USE_MOCK_DATA) {
+      let updated = null;
+      mockPayments = mockPayments.map((p) => {
+        if (String(p.id) !== String(id)) return p;
+        updated = { ...p, notes };
+        return updated;
+      });
+      return updated;
+    }
+    return normalizePayment(
+      unwrapData(await api.patch(`${endpoints.payments}/${id}/notes`, { notes }))
+    );
+  },
+
+  reverse: async (id, reason) => {
+    if (USE_MOCK_DATA) {
+      let updated = null;
+      mockPayments = mockPayments.map((p) => {
+        if (String(p.id) !== String(id)) return p;
+        updated = {
+          ...p,
+          is_reversed: true,
+          verification_status: 'reversed',
+          reversal_reason: reason,
+          reversed_by_name: 'Admin',
+          reversed_at: new Date().toISOString(),
+        };
+        const inv = mockInvoices.find((i) => String(i.id) === String(p.invoice_id));
+        if (inv) {
+          const nextPaid = Math.max(0, Number((Number(inv.paid_amount ?? 0) - Number(p.amount ?? 0)).toFixed(2)));
+          const nextBal = Math.max(0, Number((Number(inv.total_amount ?? 0) - nextPaid).toFixed(2)));
+          const nextStatus = nextBal <= 0 ? 'paid' : nextPaid > 0 ? 'partial' : 'unpaid';
+          mockInvoices = mockInvoices.map((i) =>
+            String(i.id) === String(inv.id)
+              ? { ...i, paid_amount: nextPaid, balance_amount: nextBal, status: nextStatus }
+              : i
+          );
+        }
+        return updated;
+      });
+      return updated;
+    }
+    return normalizePayment(
+      unwrapData(await api.post(`${endpoints.payments}/${id}/reverse`, { reason }))
     );
   },
 
@@ -448,8 +641,26 @@ export const paymentsApi = {
     if (USE_MOCK_DATA) {
       return [...outstandingDuesMockData];
     }
-    // Backend serves outstanding dues at GET /api/v1/billing/dues
-    return unwrapList(await api.get(endpoints.dues));
+    return unwrapList(await api.get(`${endpoints.payments}/dues`));
+  },
+
+  getReminderHistory: async () => {
+    if (USE_MOCK_DATA) return [...mockReminders];
+    return unwrapList(await api.get(`${endpoints.payments}/reminders/history`));
+  },
+
+  logReminder: async (payload) => {
+    if (USE_MOCK_DATA) {
+      const entry = {
+        id: Date.now(),
+        created_at: new Date().toISOString(),
+        sent_by_name: 'Admin',
+        ...payload,
+      };
+      mockReminders = [entry, ...mockReminders];
+      return entry;
+    }
+    return unwrapData(await api.post(`${endpoints.payments}/reminders`, payload));
   },
 };
 

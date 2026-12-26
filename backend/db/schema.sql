@@ -54,6 +54,16 @@ CREATE TABLE farmers (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE farmer_audit_logs (
+    id SERIAL PRIMARY KEY,
+    farmer_id INT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+    updated_fields TEXT[] NOT NULL,
+    previous_values JSONB NOT NULL,
+    new_values JSONB NOT NULL,
+    updated_by INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE operators (
     id SERIAL PRIMARY KEY,
     user_id INT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -224,12 +234,39 @@ CREATE TABLE business_settings (
 
 CREATE TABLE payments (
     id SERIAL PRIMARY KEY,
+    receipt_number VARCHAR(32) UNIQUE,
     invoice_id INT NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
-    amount DECIMAL(10,2) NOT NULL CHECK (amount > 0),
+    amount DECIMAL(12,2) NOT NULL CHECK (amount > 0),
     payment_method VARCHAR(20) NOT NULL
         CHECK (payment_method IN ('cash', 'upi', 'bank_transfer')),
     transaction_id VARCHAR(100),
-    payment_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    payment_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    recorded_by INT REFERENCES users(id) ON DELETE SET NULL,
+    notes TEXT,
+    proof_url TEXT,
+    verification_status VARCHAR(25) NOT NULL DEFAULT 'verified'
+        CHECK (verification_status IN ('verified', 'pending_verification', 'reversed')),
+    verified_by INT REFERENCES users(id) ON DELETE SET NULL,
+    verified_at TIMESTAMP,
+    idempotency_key VARCHAR(120) UNIQUE,
+    is_reversed BOOLEAN NOT NULL DEFAULT FALSE,
+    reversal_reason TEXT,
+    reversed_by INT REFERENCES users(id) ON DELETE SET NULL,
+    reversed_at TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE payment_reminders (
+    id SERIAL PRIMARY KEY,
+    invoice_id INT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    farmer_id INT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+    channel VARCHAR(20) NOT NULL DEFAULT 'whatsapp'
+        CHECK (channel IN ('whatsapp', 'sms', 'copy_share', 'manual')),
+    delivery_status VARCHAR(25) NOT NULL DEFAULT 'sent'
+        CHECK (delivery_status IN ('sent', 'delivered', 'skipped', 'failed', 'copied')),
+    message_text TEXT,
+    sent_by INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE maintenance (
@@ -332,6 +369,10 @@ CREATE INDEX idx_equipment_type ON equipment(equipment_type);
 CREATE INDEX idx_equipment_status ON equipment(status);
 CREATE INDEX idx_farmers_village_id ON farmers(village_id);
 CREATE INDEX idx_invoices_status ON invoices(status);
+CREATE INDEX idx_payments_invoice_id ON payments(invoice_id);
+CREATE INDEX idx_payments_verification_status ON payments(verification_status);
+CREATE INDEX idx_payments_is_reversed ON payments(is_reversed);
+CREATE INDEX idx_payment_reminders_invoice_id ON payment_reminders(invoice_id);
 CREATE INDEX idx_invoices_invoice_number ON invoices(invoice_number);
 CREATE INDEX idx_invoices_invoice_date ON invoices(invoice_date);
 CREATE INDEX idx_invoices_due_date ON invoices(due_date);

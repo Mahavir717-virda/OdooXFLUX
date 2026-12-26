@@ -7,9 +7,15 @@ const r = Router();
 
 r.use(authMiddleware);
 
-r.get('/', allowRoles('admin', 'manager'), c.list);
-r.post('/', allowRoles('admin', 'manager'), c.record);
+// Static routes before :id
+r.get('/summary', allowRoles('admin', 'manager'), c.summary);
+r.get('/dues', allowRoles('admin', 'manager'), c.farmerDues);
+r.get('/reminders/history', allowRoles('admin', 'manager'), c.reminderHistory);
+r.post('/reminders', allowRoles('admin', 'manager'), c.createReminderLog);
+r.get('/farmers/:farmerId', allowRoles('admin', 'manager'), c.farmerHistory);
 r.get('/invoices/:invoiceId', allowRoles('admin', 'manager'), c.history);
+
+// Wages, subsidies, EMIs (preserved)
 r.get('/wages', allowRoles('admin', 'manager'), c.wages);
 r.post('/wages', allowRoles('admin', 'manager'), c.createWage);
 r.put('/wages/:id/pay', allowRoles('admin', 'manager'), c.payWage);
@@ -19,5 +25,14 @@ r.put('/subsidies/:id', allowRoles('admin', 'manager'), c.updateSubsidy);
 r.get('/emis', allowRoles('admin', 'manager'), c.emis);
 r.post('/emis', allowRoles('admin', 'manager'), c.createEmi);
 r.put('/emis/:id/pay', allowRoles('admin', 'manager'), c.payEmi);
+
+// Core payments CRUD & controlled actions
+r.get('/', allowRoles('admin', 'manager'), c.list);
+r.post('/', allowRoles('admin', 'manager'), c.record);
+r.get('/:id/receipt', allowRoles('admin', 'manager'), c.receiptPdf);
+r.get('/:id', allowRoles('admin', 'manager'), c.details);
+r.post('/:id/verify', allowRoles('admin'), c.verify);
+r.patch('/:id/notes', allowRoles('admin', 'manager'), c.updateNotes);
+r.post('/:id/reverse', allowRoles('admin'), c.reverse);
 
 export default r;
