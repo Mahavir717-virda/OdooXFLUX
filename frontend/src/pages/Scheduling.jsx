@@ -35,7 +35,7 @@ export default function Scheduling() {
   const canApprovePriority = role === ROLES.ADMIN || role === ROLES.MANAGER;
 
   const [selectedDate, setSelectedDate] = useState('');
-  const [scheduleView, setScheduleView] = useState('table');
+  const [conflictsView, setConflictsView] = useState('table');
   const [schedule, setSchedule] = useState([]);
   const [availability, setAvailability] = useState([]);
   const [allEquipment, setAllEquipment] = useState([]);
@@ -519,13 +519,11 @@ export default function Scheduling() {
               Equipment, operator, timing, travel time, and transparent queue order
             </p>
           </div>
-          <ViewToggle view={scheduleView} onChange={setScheduleView} />
         </div>
         <DataTable
           columns={scheduleColumns}
           rows={schedule}
           loading={loading}
-          view={scheduleView}
           emptyIcon={CalendarDays}
           emptyTitle="No scheduled jobs"
           emptyDescription="Scheduled equipment assignments will appear here from the backend API."
@@ -577,11 +575,13 @@ export default function Scheduling() {
               <h3 className="card-title">Scheduling Conflicts</h3>
               <p className="card-subtitle">Detected by backend conflict checks</p>
             </div>
+            <ViewToggle view={conflictsView} onChange={setConflictsView} />
           </div>
           <DataTable
             columns={conflictColumns}
             rows={conflicts}
             loading={loading}
+            view={conflictsView}
             emptyIcon={AlertTriangle}
             emptyTitle="No conflicts reported"
             emptyDescription="Any overlapping assignments returned by the backend will appear here."

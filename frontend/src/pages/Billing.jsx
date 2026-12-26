@@ -8,6 +8,7 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { billingApi, bookingsApi, notificationsApi, toolRentalsApi } from '../services/api';
+import dhartiLogo from '../assets/dharti-logo.png';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -27,6 +28,8 @@ export default function Billing() {
   const [sendingReminderId, setSendingReminderId] = useState(null);
   const [retryingNotifId, setRetryingNotifId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [signature, setSignature] = useState('');
+  const [signatureError, setSignatureError] = useState('');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -463,139 +466,272 @@ export default function Billing() {
             : 'Dharti Agri Rentals — Billing Statement'
         }
         size="lg"
-        onClose={() => setSelectedInvoice(null)}
+        onClose={() => {
+          setSelectedInvoice(null);
+          setSignatureError('');
+        }}
         footer={
           <>
-            <Button variant="outline" icon={Printer} onClick={() => window.print()}>
+            <Button
+              variant="outline"
+              icon={Printer}
+              onClick={() => {
+                if (!signature.trim()) {
+                  setSignatureError('Please add an authorized signature before printing.');
+                  document.getElementById('inv-signature-input')?.focus();
+                  return;
+                }
+                setSignatureError('');
+                window.print();
+              }}
+            >
               Print Invoice
             </Button>
-            <Button variant="primary" onClick={() => setSelectedInvoice(null)}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setSelectedInvoice(null);
+                setSignatureError('');
+              }}
+            >
               Close
             </Button>
           </>
         }
       >
-        {selectedInvoice && (
-          <div>
-            <div className="detail-grid" style={{ marginBottom: 18 }}>
-              <div className="detail-item">
-                <span className="detail-label">Farmer</span>
-                <span className="detail-value">
-                  {selectedInvoice.farmer_name || selectedInvoice.farmer?.name || '—'}
-                </span>
-              </div>
-              <div className="detail-item">
-                <span className="detail-label">Invoice Date</span>
-                <span className="detail-value">
-                  {selectedInvoice.invoice_date
-                    ? String(selectedInvoice.invoice_date).slice(0, 10)
-                    : '—'}
-                </span>
-              </div>
-              <div className="detail-item">
-                <span className="detail-label">Equipment / Tool</span>
-                <span className="detail-value">
-                  {selectedInvoice.equipment_name ||
-                    selectedInvoice.tool_name ||
-                    selectedInvoice.equipment_type ||
-                    '—'}
-                </span>
-              </div>
-              <div className="detail-item">
-                <span className="detail-label">Status</span>
-                <span className="detail-value">
-                  <StatusBadge status={selectedInvoice.status || 'Unpaid'} />
-                </span>
-              </div>
-              <div className="detail-item">
-                <span className="detail-label">Actual Hours</span>
-                <span className="detail-value">
-                  {selectedInvoice.actual_hours ?? '—'}
-                </span>
-              </div>
-              <div className="detail-item">
-                <span className="detail-label">Actual Acres</span>
-                <span className="detail-value">
-                  {selectedInvoice.actual_acres ?? selectedInvoice.actual_area_acres ?? '—'}
-                </span>
-              </div>
-              <div className="detail-item">
-                <span className="detail-label">Rental Rate</span>
-                <span className="detail-value">
-                  {selectedInvoice.rental_rate !== undefined
-                    ? `₹${selectedInvoice.rental_rate}${selectedInvoice.rate_unit ? ` / ${selectedInvoice.rate_unit}` : ''}`
-                    : '—'}
-                </span>
-              </div>
-            </div>
+        {selectedInvoice && (() => {
+          const invNumber =
+            selectedInvoice.invoice_number ||
+            selectedInvoice.invoiceNo ||
+            `#${getId(selectedInvoice)}`;
+          const totalAmount = Number(selectedInvoice.total_amount ?? selectedInvoice.total ?? 0);
+          const paidAmount = Number(
+            selectedInvoice.paid_amount ?? selectedInvoice.amount_paid ?? 0
+          );
+          const balanceAmount = Number(
+            selectedInvoice.balance_amount ??
+              selectedInvoice.outstanding_amount ??
+              totalAmount - paidAmount
+          );
+          const lateFee = Number(selectedInvoice.late_fee ?? 0);
+          const damageDeduction = Number(selectedInvoice.damage_deduction ?? 0);
+          const taxAmount = Number(selectedInvoice.tax_amount ?? selectedInvoice.tax ?? 0);
+          const eqName =
+            selectedInvoice.equipment_name ||
+            selectedInvoice.tool_name ||
+            selectedInvoice.equipment_type ||
+            '—';
+          const rateText =
+            selectedInvoice.rental_rate !== undefined
+              ? `₹${selectedInvoice.rental_rate}${selectedInvoice.rate_unit ? ` / ${selectedInvoice.rate_unit}` : ''}`
+              : '—';
 
-            {jobItems.length > 0 && (
-              <div style={{ marginBottom: 16 }}>
-                <h4 style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>
-                  Job / Line Items
-                </h4>
-                <div className="table-wrapper">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Description / Job</th>
-                        <th>Qty</th>
-                        <th>Unit</th>
-                        <th>Rate</th>
-                        <th>Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {jobItems.map((item, idx) => (
-                        <tr key={item.id ?? idx}>
-                          <td>{item.description || item.equipment_name || item.tool_name || `Job ${idx + 1}`}</td>
-                          <td>{item.quantity ?? item.actual_hours ?? item.actual_acres ?? '—'}</td>
-                          <td>{item.unit || '—'}</td>
-                          <td>{item.unit_rate !== undefined || item.rate !== undefined ? `₹${item.unit_rate ?? item.rate}` : '—'}</td>
-                          <td>{money(item.amount ?? item.subtotal)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+          return (
+            <div className="inv-sheet">
+              {/* Letterhead */}
+              <div className="inv-head">
+                <div className="inv-brand">
+                  <img src={dhartiLogo} alt="Dharti Agri Rentals" className="inv-logo" />
+                  <div>
+                    <h2 className="inv-brand-name">Dharti Agri Rentals</h2>
+                    <p className="inv-brand-sub">Agricultural Equipment Rental &amp; Services</p>
+                  </div>
+                </div>
+                <div className="inv-title-block">
+                  <div className="inv-doc-label">INVOICE</div>
+                  <div className="inv-doc-no">{invNumber}</div>
+                  <div className="inv-status-wrap">
+                    <StatusBadge status={selectedInvoice.status || 'Unpaid'} />
+                  </div>
                 </div>
               </div>
-            )}
 
-            <div className="invoice-summary-box">
-              <div className="invoice-summary-row">
-                <span>Late Fee</span>
-                <span>{money(selectedInvoice.late_fee ?? 0)}</span>
-              </div>
-              <div className="invoice-summary-row">
-                <span>Damage Deduction</span>
-                <span>{money(selectedInvoice.damage_deduction ?? 0)}</span>
-              </div>
-              <div className="invoice-summary-row">
-                <span>Tax</span>
-                <span>{money(selectedInvoice.tax_amount ?? selectedInvoice.tax ?? 0)}</span>
-              </div>
-              <div className="invoice-summary-row total">
-                <span>Total</span>
-                <span>{money(selectedInvoice.total_amount ?? selectedInvoice.total)}</span>
-              </div>
-              <div className="invoice-summary-row">
-                <span>Amount Paid</span>
-                <span>{money(selectedInvoice.paid_amount ?? selectedInvoice.amount_paid ?? 0)}</span>
-              </div>
-              <div className="invoice-summary-row total">
-                <span>Outstanding</span>
-                <span>
-                  {money(
-                    selectedInvoice.balance_amount ??
-                      selectedInvoice.outstanding_amount ??
-                      Number(selectedInvoice.total_amount ?? selectedInvoice.total ?? 0) -
-                        Number(selectedInvoice.paid_amount ?? selectedInvoice.amount_paid ?? 0)
+              {/* Meta & Parties */}
+              <div className="inv-meta-grid">
+                <div className="inv-box">
+                  <div className="inv-box-title">Bill To</div>
+                  <div className="inv-box-main">
+                    {selectedInvoice.farmer_name || selectedInvoice.farmer?.name || '—'}
+                  </div>
+                  {(selectedInvoice.village_name || selectedInvoice.farmer?.village_name) && (
+                    <div className="inv-box-sub">
+                      Village: {selectedInvoice.village_name || selectedInvoice.farmer?.village_name}
+                    </div>
                   )}
-                </span>
+                  {(selectedInvoice.farmer_phone || selectedInvoice.farmer?.phone) && (
+                    <div className="inv-box-sub">
+                      Phone: {selectedInvoice.farmer_phone || selectedInvoice.farmer?.phone}
+                    </div>
+                  )}
+                </div>
+
+                <div className="inv-box">
+                  <div className="inv-box-title">Invoice Details</div>
+                  <div className="inv-kv">
+                    <span>Invoice Date</span>
+                    <b>
+                      {selectedInvoice.invoice_date
+                        ? String(selectedInvoice.invoice_date).slice(0, 10)
+                        : '—'}
+                    </b>
+                  </div>
+                  {selectedInvoice.due_date && (
+                    <div className="inv-kv">
+                      <span>Due Date</span>
+                      <b>{String(selectedInvoice.due_date).slice(0, 10)}</b>
+                    </div>
+                  )}
+                  <div className="inv-kv">
+                    <span>Equipment / Tool</span>
+                    <b>{eqName}</b>
+                  </div>
+                </div>
+              </div>
+
+              {/* Work Metrics Strip */}
+              <div className="inv-metrics">
+                <div className="inv-metric">
+                  <span>Actual Hours</span>
+                  <b>{selectedInvoice.actual_hours ?? '—'}</b>
+                </div>
+                <div className="inv-metric">
+                  <span>Actual Acres</span>
+                  <b>{selectedInvoice.actual_acres ?? selectedInvoice.actual_area_acres ?? '—'}</b>
+                </div>
+                <div className="inv-metric">
+                  <span>Rental Rate</span>
+                  <b>{rateText}</b>
+                </div>
+              </div>
+
+              {/* Line Items Table */}
+              <div className="inv-table-wrap">
+                <table className="inv-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 42 }}>#</th>
+                      <th>Description / Job</th>
+                      <th className="num">Qty</th>
+                      <th>Unit</th>
+                      <th className="num">Rate</th>
+                      <th className="num">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {jobItems.length > 0 ? (
+                      jobItems.map((item, idx) => (
+                        <tr key={item.id ?? idx}>
+                          <td>{idx + 1}</td>
+                          <td>
+                            {item.description ||
+                              item.equipment_name ||
+                              item.tool_name ||
+                              `Job ${idx + 1}`}
+                          </td>
+                          <td className="num">
+                            {item.quantity ?? item.actual_hours ?? item.actual_acres ?? '—'}
+                          </td>
+                          <td>{item.unit || '—'}</td>
+                          <td className="num">
+                            {item.unit_rate !== undefined || item.rate !== undefined
+                              ? `₹${item.unit_rate ?? item.rate}`
+                              : '—'}
+                          </td>
+                          <td className="num">
+                            <b>{money(item.amount ?? item.subtotal)}</b>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td>1</td>
+                        <td>{eqName !== '—' ? `${eqName} Rental Service` : 'Equipment Rental Service'}</td>
+                        <td className="num">
+                          {selectedInvoice.actual_hours ??
+                            selectedInvoice.actual_acres ??
+                            selectedInvoice.actual_area_acres ??
+                            '—'}
+                        </td>
+                        <td>{selectedInvoice.rate_unit || '—'}</td>
+                        <td className="num">{rateText}</td>
+                        <td className="num">
+                          <b>{money(totalAmount)}</b>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Summary & Totals */}
+              <div className="inv-bottom-grid">
+                <div className="inv-notes">
+                  <div className="inv-box-title">Notes &amp; Terms</div>
+                  <p>
+                    Thank you for choosing Dharti Agri Rentals. Please verify the work hours
+                    and completed field area listed above. Keep this invoice for your records.
+                  </p>
+                </div>
+
+                <div className="inv-totals">
+                  <div className="inv-total-row">
+                    <span>Late Fee</span>
+                    <span>{money(lateFee)}</span>
+                  </div>
+                  <div className="inv-total-row">
+                    <span>Damage Deduction</span>
+                    <span>{money(damageDeduction)}</span>
+                  </div>
+                  <div className="inv-total-row">
+                    <span>Tax</span>
+                    <span>{money(taxAmount)}</span>
+                  </div>
+                  <div className="inv-total-row grand">
+                    <span>Total Amount</span>
+                    <span>{money(totalAmount)}</span>
+                  </div>
+                  <div className="inv-total-row paid">
+                    <span>Amount Paid</span>
+                    <span>{money(paidAmount)}</span>
+                  </div>
+                  <div className={`inv-total-row balance ${balanceAmount <= 0 ? 'settled' : ''}`}>
+                    <span>Balance Due</span>
+                    <span>{money(balanceAmount)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer / Signature */}
+              <div className="inv-footer">
+                <div className="inv-sign-note">
+                  This is a computer-generated invoice from Dharti Agri Rentals.
+                </div>
+                <div className="inv-sign-box">
+                  <input
+                    id="inv-signature-input"
+                    type="text"
+                    className={`inv-sign-input ${signatureError ? 'error' : ''}`}
+                    value={signature}
+                    onChange={(e) => {
+                      setSignature(e.target.value);
+                      if (signatureError) setSignatureError('');
+                    }}
+                    placeholder="Type signature here"
+                    aria-label="Authorized Signature"
+                    aria-invalid={Boolean(signatureError)}
+                  />
+                  <div className={`inv-sign-line ${signatureError ? 'error' : ''}`} />
+                  <span>Authorized Signature</span>
+                  {signatureError && (
+                    <div className="inv-sign-error" role="alert">
+                      {signatureError}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       <Modal
