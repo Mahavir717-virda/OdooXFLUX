@@ -1,0 +1,181 @@
+import pool from '../config/db.js';
+
+const one = async (sql, values = []) => (await pool.query(sql, values)).rows;
+
+export async function dashboard({ from_date, to_date } = {}) {
+  const rangeFrom =
+    from_date || new Date(new Date().getFullYear(), 3, 1).toISOString().slice(0, 10);
+  const rangeTo = to_date || new Date().toISOString().slice(0, 10);
+
+  const [
+    headline,
+    incomeByMachine,
+    runningCost,
+    utilization,
+    idle,
+    fuel,
+    maintenance,
+    villageDues,
+    collections,
+    wages,
+    availability,
+    upcoming,
+    subsidies,
+  ] = await Promise.all([
+    one(
+      `SELECT COALESCE(SUM(amount) FILTER (WHERE payment_date::date = CURRENT_DATE), 0) AS income_today,
+              COALESCE(SUM(amount) FILTER (WHERE payment_date::date >= date_trunc('week', CURRENT_DATE)::date), 0) AS income_this_week,
+              COALESCE(SUM(amount) FILTER (WHERE payment_date::date BETWEEN $1 AND $2), 0) AS income_this_season
+       FROM payments`,
+      [rangeFrom, rangeTo]
+    ),
+    one(
+      `SELECT e.id, e.name, COALESCE(SUM(i.total_amount), 0) AS income
+       FROM equipment e
+       LEFT JOIN booking_assignments ba ON ba.equipment_id = e.id
+       LEFT JOIN invoices i ON i.booking_id = ba.booking_id AND i.status <> 'cancelled'
+       GROUP BY e.id, e.name
+       ORDER BY income DESC`
+    ),
+    one(
+      `SELECT e.id,
+              e.name,
+              COALESCE(f.fuel_cost, 0) + COALESCE(m.maintenance_cost, 0) AS running_cost
+       FROM equipment e
+       LEFT JOIN (
+         SELECT equipment_id, SUM(total_cost) AS fuel_cost
+         FROM fuel_logs
+         GROUP BY equipment_id
+       ) f ON f.equipment_id = e.id
+       LEFT JOIN (
+         SELECT equipment_id, SUM(cost) AS maintenance_cost
+         FROM maintenance
+         GROUP BY equipment_id
+       ) m ON m.equipment_id = e.id
+       ORDER BY running_cost DESC`
+    ),
+    one(
+      `SELECT e.id,
+              e.name,
+              COALESCE(SUM(w.actual_hours), 0) AS completed_hours,
+              COALESCE(SUM(EXTRACT(EPOCH FROM (ba.end_time - ba.start_time)) / 3600), 0) AS scheduled_hours
+       FROM equipment e
+       LEFT JOIN booking_assignments ba ON ba.equipment_id = e.id
+       LEFT JOIN work_logs w ON w.booking_id = ba.booking_id AND w.completed_at IS NOT NULL
+       GROUP BY e.id, e.name
+       ORDER BY completed_hours DESC`
+    ),
+    one(
+      `SELECT e.id,
+              e.name,
+              GREATEST(
+                0,
+                COALESCE(SUM(EXTRACT(EPOCH FROM (ba.end_time - ba.start_time)) / 3600) FILTER (WHERE ba.status = 'completed'), 0)
+                  - COALESCE(SUM(w.actual_hours) FILTER (WHERE w.completed_at IS NOT NULL), 0)
+              ) AS idle_hours_available
+       FROM equipment e
+       LEFT JOIN booking_assignments ba ON ba.equipment_id = e.id
+       LEFT JOIN work_logs w ON w.booking_id = ba.booking_id
+       GROUP BY e.id, e.name`
+    ),
+    one(
+      `SELECT e.id, e.name, COALESCE(SUM(fl.total_cost), 0) AS fuel_expense
+       FROM equipment e
+       LEFT JOIN fuel_logs fl ON fl.equipment_id = e.id
+       GROUP BY e.id, e.name
+       ORDER BY fuel_expense DESC`
+    ),
+    one(
+      `SELECT e.id, e.name, COALESCE(SUM(m.cost), 0) AS maintenance_expense
+       FROM equipment e
+       LEFT JOIN maintenance m ON m.equipment_id = e.id
+       GROUP BY e.id, e.name
+       ORDER BY maintenance_expense DESC`
+    ),
+    one(
+      `SELECT v.id, v.name, COALESCE(SUM(d.balance_amount), 0) AS outstanding_amount
+       FROM villages v
+       LEFT JOIN farmers f ON f.village_id = v.id
+       LEFT JOIN (
+         SELECT b.farmer_id, i.balance_amount
+         FROM invoices i
+         JOIN bookings b ON b.id = i.booking_id
+         WHERE i.status IN ('unpaid', 'partial')
+         UNION ALL
+         SELECT tr.farmer_id, i.balance_amount
+         FROM invoices i
+         JOIN tool_rentals tr ON tr.id = i.tool_rental_id
+         WHERE i.status IN ('unpaid', 'partial')
+       ) d ON d.farmer_id = f.id
+       GROUP BY v.id, v.name
+       ORDER BY outstanding_amount DESC`
+    ),
+    one(
+      `SELECT payment_method, COALESCE(SUM(amount), 0) AS amount
+       FROM payments
+       WHERE payment_method IN ('cash', 'upi')
+         AND payment_date::date BETWEEN $1 AND $2
+       GROUP BY payment_method`,
+      [rangeFrom, rangeTo]
+    ),
+    one(
+      `SELECT status,
+              COALESCE(SUM(amount), 0) AS amount,
+              COALESCE(SUM(hours_worked), 0) AS hours
+       FROM operator_payments
+       GROUP BY status`
+    ),
+    one(
+      `SELECT status, COUNT(*)::int AS equipment_count
+       FROM equipment
+       GROUP BY status
+       ORDER BY status`
+    ),
+    one(
+      `SELECT m.id,
+              e.name AS equipment_name,
+              m.next_service_hours,
+              e.meter_reading,
+              (m.next_service_hours - e.meter_reading) AS hours_until_service
+       FROM maintenance m
+       JOIN equipment e ON e.id = m.equipment_id
+       WHERE m.status = 'completed'
+         AND m.next_service_hours IS NOT NULL
+       ORDER BY (e.meter_reading >= m.next_service_hours) DESC, hours_until_service`
+    ),
+    one(
+      `SELECT status,
+              COUNT(*)::int AS claim_count,
+              COALESCE(SUM(claimed_amount), 0) AS claimed_amount
+       FROM subsidy_claims
+       GROUP BY status
+       ORDER BY status`
+    ),
+  ]);
+
+  const outstanding = await one(
+    `SELECT COALESCE(SUM(balance_amount), 0) AS total_outstanding
+     FROM invoices
+     WHERE status IN ('unpaid', 'partial')`
+  );
+
+  return {
+    period: { from_date: rangeFrom, to_date: rangeTo },
+    headline: {
+      ...headline[0],
+      total_outstanding: outstanding[0].total_outstanding,
+    },
+    income_by_machine: incomeByMachine,
+    running_cost_by_machine: runningCost,
+    machine_utilization: utilization,
+    machine_idle_time: idle,
+    fuel_expenses_by_machine: fuel,
+    maintenance_expenses_by_machine: maintenance,
+    village_outstanding_dues: villageDues,
+    cash_vs_upi_collections: collections,
+    operator_wages: wages,
+    current_equipment_availability: availability,
+    upcoming_maintenance: upcoming,
+    subsidy_claim_status: subsidies,
+  };
+}

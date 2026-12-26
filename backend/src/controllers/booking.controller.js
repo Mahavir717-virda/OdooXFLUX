@@ -4,18 +4,117 @@ import { sendError, sendSuccess } from '../utils/response.js';
 const CROPS = new Set(['soybean', 'wheat']);
 const SOURCES = new Set(['phone', 'missed_call', 'whatsapp', 'walk_in']);
 const STATUSES = new Set(['pending', 'confirmed', 'assigned', 'in_progress', 'completed', 'cancelled']);
+
 function validate(body, creating = false) {
-  if (creating && (!body.farmer_id || !body.equipment_type || !body.requested_date)) return 'farmer_id, equipment_type and requested_date are required.';
-  if (body.crop && !CROPS.has(String(body.crop).toLowerCase())) return 'crop must be soybean or wheat.';
-  if (body.request_source && !SOURCES.has(body.request_source)) return 'Invalid request_source.';
-  if (body.status && !STATUSES.has(body.status)) return 'Invalid booking status.';
-  if (body.area_acres !== undefined && (Number.isNaN(Number(body.area_acres)) || Number(body.area_acres) < 0)) return 'area_acres must be a non-negative number.';
+  if (creating && (!body.farmer_id || !body.equipment_type || !body.requested_date))
+    return 'farmer_id, equipment_type and requested_date are required.';
+  if (body.crop && !CROPS.has(String(body.crop).toLowerCase()))
+    return 'crop must be soybean or wheat.';
+  if (body.request_source && !SOURCES.has(body.request_source))
+    return 'Invalid request_source.';
+  if (body.status && !STATUSES.has(body.status))
+    return 'Invalid booking status.';
+  if (
+    body.area_acres !== undefined &&
+    (Number.isNaN(Number(body.area_acres)) || Number(body.area_acres) < 0)
+  )
+    return 'area_acres must be a non-negative number.';
   return null;
 }
-export async function create(req,res,next) { try { const error = validate(req.body, true); if (error) return sendError(res,error,400); const booking = await bookings.createBooking({ ...req.body, crop: req.body.crop?.toLowerCase() }); return sendSuccess(res,'Booking created successfully',booking,201); } catch(e){next(e);} }
-export async function list(req,res,next) { try { return sendSuccess(res,'Bookings fetched successfully',await bookings.listBookings(req.query)); } catch(e){next(e);} }
-export async function getById(req,res,next) { try { const booking=await bookings.getBookingById(req.params.id); return booking ? sendSuccess(res,'Booking fetched successfully',booking) : sendError(res,'Booking not found.',404); } catch(e){next(e);} }
-export async function update(req,res,next) { try { const error=validate(req.body); if(error)return sendError(res,error,400); if(req.body.status === 'cancelled') return sendError(res,'Use the cancellation endpoint so active assignments are released.',400); const booking=await bookings.updateBooking(req.params.id,{...req.body,crop:req.body.crop?.toLowerCase()}); return booking ? sendSuccess(res,'Booking updated successfully',booking) : sendError(res,'Booking not found or cannot be updated.',404); } catch(e){next(e);} }
-export async function cancel(req,res,next) { try { const booking=await bookings.cancelBooking(req.params.id); return booking ? sendSuccess(res,'Booking cancelled successfully',booking) : sendError(res,'Booking not found.',404); } catch(e){next(e);} }
-export async function pending(req,res,next) { try { return sendSuccess(res,'Pending bookings in transparent chronological order',await bookings.getPendingBookings()); } catch(e){next(e);} }
-export async function priority(req,res,next) { try { if (typeof req.body.priority_approved !== 'boolean' || (req.body.priority_approved && !req.body.priority_reason)) return sendError(res,'priority_approved and a reason for approved priority are required.',400); const booking=await bookings.setBookingPriority(req.params.id,{...req.body,approved_by:req.user.userId || req.user.id}); return booking ? sendSuccess(res,'Booking priority record updated',booking) : sendError(res,'Booking not found.',404); } catch(e){next(e);} }
+
+export async function create(req, res, next) {
+  try {
+    const error = validate(req.body, true);
+    if (error) return sendError(res, error, 400);
+    const booking = await bookings.createBooking({
+      ...req.body,
+      crop: req.body.crop?.toLowerCase(),
+    });
+    return sendSuccess(res, 'Booking created successfully', booking, 201);
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function list(req, res, next) {
+  try {
+    return sendSuccess(
+      res,
+      'Bookings fetched successfully',
+      await bookings.listBookings(req.query)
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function getById(req, res, next) {
+  try {
+    const booking = await bookings.getBookingById(req.params.id);
+    return booking
+      ? sendSuccess(res, 'Booking fetched successfully', booking)
+      : sendError(res, 'Booking not found.', 404);
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function update(req, res, next) {
+  try {
+    const error = validate(req.body);
+    if (error) return sendError(res, error, 400);
+    if (req.body.status === 'cancelled')
+      return sendError(res, 'Use the cancellation endpoint so active assignments are released.', 400);
+    const booking = await bookings.updateBooking(req.params.id, {
+      ...req.body,
+      crop: req.body.crop?.toLowerCase(),
+    });
+    return booking
+      ? sendSuccess(res, 'Booking updated successfully', booking)
+      : sendError(res, 'Booking not found or cannot be updated.', 404);
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function cancel(req, res, next) {
+  try {
+    const booking = await bookings.cancelBooking(req.params.id);
+    return booking
+      ? sendSuccess(res, 'Booking cancelled successfully', booking)
+      : sendError(res, 'Booking not found.', 404);
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function pending(req, res, next) {
+  try {
+    return sendSuccess(
+      res,
+      'Pending bookings in transparent chronological order',
+      await bookings.getPendingBookings()
+    );
+  } catch (e) {
+    next(e);
+  }
+}
+
+export async function priority(req, res, next) {
+  try {
+    if (
+      typeof req.body.priority_approved !== 'boolean' ||
+      (req.body.priority_approved && !req.body.priority_reason)
+    )
+      return sendError(res, 'priority_approved and a reason for approved priority are required.', 400);
+    const booking = await bookings.setBookingPriority(req.params.id, {
+      ...req.body,
+      approved_by: req.user.userId || req.user.id,
+    });
+    return booking
+      ? sendSuccess(res, 'Booking priority record updated', booking)
+      : sendError(res, 'Booking not found.', 404);
+  } catch (e) {
+    next(e);
+  }
+}
