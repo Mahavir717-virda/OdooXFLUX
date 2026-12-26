@@ -14,12 +14,19 @@ const fail = (message, statusCode = 409) =>
 
 async function nextInvoiceNumber(client) {
   const year = new Date().getFullYear();
+  let prefix = 'INV';
+  try {
+    const cfg = await getSettings(client);
+    if (cfg?.invoice_prefix) prefix = String(cfg.invoice_prefix).trim().toUpperCase() || 'INV';
+  } catch {
+    prefix = 'INV';
+  }
   try {
     const r = await client.query("SELECT nextval('invoice_number_seq') AS seq");
-    return formatInvoiceNumber(r.rows[0].seq, year);
+    return `${prefix}-${year}-${String(r.rows[0].seq).padStart(4, '0')}`;
   } catch {
     const r = await client.query('SELECT COALESCE(MAX(id), 0) + 1 AS seq FROM invoices');
-    return formatInvoiceNumber(r.rows[0].seq, year);
+    return `${prefix}-${year}-${String(r.rows[0].seq).padStart(4, '0')}`;
   }
 }
 

@@ -378,10 +378,30 @@ export const settingsApi = {
     if (USE_MOCK_DATA) {
       return {
         business_name: 'Dharti Agri Rentals',
+        owner_name: '',
         contact_phone: '',
         contact_email: '',
         office_address: '',
+        village_city: '',
+        state: '',
+        pin_code: '',
         default_due_days: 15,
+        default_deposit_amount: 1000,
+        late_fee_per_day: 100,
+        grace_period_days: 0,
+        upi_id: '',
+        upi_display_name: 'Dharti Agri Rentals',
+        supported_payment_methods: ['cash', 'upi'],
+        reminder_enabled: true,
+        reminder_interval_days: 7,
+        invoice_prefix: 'INV',
+        invoice_next_sequence: 1,
+        show_business_details: true,
+        show_business_logo: true,
+        pdf_invoice_format: 'standard',
+        tax_enabled: false,
+        default_tax_pct: 0,
+        default_subsidy_pct: 40,
         gst_exempt_note:
           'GST is not charged: agricultural machine hire for farming services is GST-exempt.',
         payment_instructions:
@@ -403,6 +423,28 @@ export const settingsApi = {
     }
     return unwrapData(await api.put(endpoints.settings, payload));
   },
+
+  listPricing: async () => (USE_MOCK_DATA ? [] : unwrapList(await api.get(`${endpoints.settings}/pricing`))),
+  createPricing: async (payload) => unwrapData(await api.post(`${endpoints.settings}/pricing`, payload)),
+  updatePricing: async (id, payload) => unwrapData(await api.put(`${endpoints.settings}/pricing/${id}`, payload)),
+
+  listWageRates: async () => (USE_MOCK_DATA ? [] : unwrapList(await api.get(`${endpoints.settings}/wage-rates`))),
+  createWageRate: async (payload) => unwrapData(await api.post(`${endpoints.settings}/wage-rates`, payload)),
+  updateWageRate: async (id, payload) => unwrapData(await api.put(`${endpoints.settings}/wage-rates/${id}`, payload)),
+
+  getDepositSummary: async () =>
+    USE_MOCK_DATA
+      ? { total_rentals: 0, total_deposits_collected: 0, total_late_fees: 0, total_damage_deductions: 0, total_refunded: 0 }
+      : unwrapData(await api.get(`${endpoints.settings}/deposits/summary`)),
+
+  listUsers: async () => (USE_MOCK_DATA ? [] : unwrapList(await api.get(`${endpoints.settings}/users`))),
+  createUser: async (payload) => unwrapData(await api.post(`${endpoints.settings}/users`, payload)),
+  updateUser: async (id, payload) => unwrapData(await api.put(`${endpoints.settings}/users/${id}`, payload)),
+  resetUserPassword: async (id, new_password) =>
+    unwrapData(await api.post(`${endpoints.settings}/users/${id}/reset-password`, { new_password })),
+
+  listAuditLogs: async (params = {}) =>
+    USE_MOCK_DATA ? [] : unwrapList(await api.get(`${endpoints.settings}/audit-logs`, { params })),
 };
 
 export const paymentsApi = {
