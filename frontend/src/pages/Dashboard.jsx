@@ -9,12 +9,11 @@ import {
   RefreshCw,
   Share2,
   Timer,
-  Tractor,
-  Wrench,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DashboardCard from '../components/DashboardCard';
+import FleetAvailabilityBoard from '../components/FleetAvailabilityBoard';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Loading from '../components/Loading';
@@ -206,31 +205,11 @@ export default function Dashboard() {
   }
 
   const headline = data?.headline || data?.summary || {};
-  const availabilityRows = Array.isArray(data?.current_equipment_availability)
-    ? data.current_equipment_availability
-    : [];
-  const totalEquipment = availabilityRows.length
-    ? availabilityRows.reduce((s, r) => s + Number(r.equipment_count ?? 0), 0)
-    : headline.total_equipment;
-  const availableEquipment = availabilityRows.length
-    ? availabilityRows
-        .filter((r) => String(r.status).toLowerCase() === 'available')
-        .reduce((s, r) => s + Number(r.equipment_count ?? 0), 0)
-    : headline.equipment_available;
-  const maintenanceEquipment = availabilityRows.length
-    ? availabilityRows
-        .filter((r) => String(r.status).toLowerCase() === 'maintenance')
-        .reduce((s, r) => s + Number(r.equipment_count ?? 0), 0)
-    : headline.equipment_under_maintenance;
-
   const summary = {
     income_today: headline.income_today,
     income_this_week: headline.income_this_week,
     income_this_season: headline.income_this_season,
     outstanding_dues: headline.total_outstanding ?? headline.outstanding_dues,
-    total_equipment: totalEquipment,
-    equipment_available: availableEquipment,
-    equipment_under_maintenance: maintenanceEquipment,
   };
 
   const incomeByMachine = (Array.isArray(data?.income_by_machine) ? data.income_by_machine : []).map(
@@ -434,61 +413,12 @@ export default function Dashboard() {
               helper="Unpaid invoice balance"
               icon={CreditCard}
             />
-            <DashboardCard
-              title="Total Equipment"
-              value={summary.total_equipment ?? '—'}
-              helper="Registered fleet"
-              icon={Tractor}
-            />
-            <DashboardCard
-              title="Equipment Available"
-              value={summary.equipment_available ?? '—'}
-              helper="Ready to assign"
-              icon={Tractor}
-            />
-            <DashboardCard
-              title="Under Maintenance"
-              value={summary.equipment_under_maintenance ?? '—'}
-              helper="Unavailable for dispatch"
-              icon={Wrench}
-            />
-            <DashboardCard
-              title="Operators Available"
-              value={
-                operatorPool
-                  ? `${operatorPool.available_operators} / ${operatorPool.total_operators}`
-                  : '—'
-              }
-              helper={
-                operatorPool
-                  ? `${operatorPool.busy_operators} currently assigned`
-                  : 'Auto-updates on dispatch'
-              }
-              icon={Timer}
-            />
           </div>
 
-          {fleetSummary.length > 0 && (
-            <div className="stats-grid">
-              {fleetSummary.map((item) => (
-                <DashboardCard
-                  key={item.equipment_type}
-                  title={
-                    item.equipment_type === 'tractor'
-                      ? 'Tractor + Rotavator'
-                      : item.equipment_type === 'seed_drill'
-                      ? 'Seed Drill'
-                      : item.equipment_type === 'combine_harvester'
-                      ? 'Combine Harvester'
-                      : 'Straw Reaper'
-                  }
-                  value={`${item.available} / ${item.total}`}
-                  helper={`${item.busy} busy${item.maintenance ? ` · ${item.maintenance} maint.` : ''}`}
-                  icon={Tractor}
-                />
-              ))}
-            </div>
-          )}
+          <FleetAvailabilityBoard
+            fleetSummary={fleetSummary}
+            operatorPool={operatorPool}
+          />
 
           <div className="grid-2">
             <section className="card">

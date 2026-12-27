@@ -36,6 +36,10 @@ export function normalizeIndianPhone(phone) {
 }
 
 export async function sendSMS(phoneNumber, message) {
+  if (String(process.env.SMS_ENABLED || 'false').toLowerCase() !== 'true') {
+    return { sent: false, reason: 'sms_disabled' };
+  }
+
   const to = normalizeIndianPhone(phoneNumber);
   if (!to) {
     console.warn('[SMS] Skipped: invalid or missing phone number.');

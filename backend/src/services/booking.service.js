@@ -148,8 +148,8 @@ export async function createBooking(data) {
 
     await client.query('COMMIT');
 
-    // Event A: Send WhatsApp booking confirmation if created directly as confirmed.
-    if (booking.status === 'confirmed') {
+    // Event A: Send WhatsApp booking notification immediately on creation (pending or confirmed).
+    if (['pending', 'confirmed'].includes(booking.status)) {
       const meta = (
         await pool.query(
           `SELECT u.name AS farmer_name, u.phone, v.name AS village_name
@@ -163,7 +163,7 @@ export async function createBooking(data) {
         eventType: 'booking_confirmation',
         farmerId: booking.farmer_id,
         bookingId: booking.id,
-        idempotencyKey: `booking_confirmation:booking:${booking.id}:confirmed`,
+        idempotencyKey: `booking_confirmation:booking:${booking.id}:${booking.status}`,
         data: {
           farmer_name: meta?.farmer_name,
           phone: meta?.phone,
@@ -422,7 +422,34 @@ export async function cancelBooking(id) {
       [id]
     );
     await client.query('COMMIT');
-    return result.rows[0];
+    const cancelled = result.rows[0];
+    try {
+      const meta = (
+        await pool.query(
+          `SELECT u.name AS farmer_name, u.phone, v.name AS village_name
+           FROM farmers f JOIN users u ON u.id = f.user_id
+           LEFT JOIN villages v ON v.id = $2
+           WHERE f.id = $1`,
+          [cancelled.farmer_id, cancelled.village_id || null]
+        )
+      ).rows[0];
+      await notifyFarmerEvent({
+        eventType: 'booking_change',
+        farmerId: cancelled.farmer_id,
+        bookingId: cancelled.id,
+        idempotencyKey: `booking_change:booking:${cancelled.id}:cancelled`,
+        data: {
+          farmer_name: meta?.farmer_name,
+          phone: meta?.phone,
+          booking_id: cancelled.id,
+          change_summary: 'आपकी बुकिंग रद्द कर दी गई है',
+          requested_date: formatLocalDate(cancelled.requested_date),
+        },
+      });
+    } catch (notifErr) {
+      console.error('[WhatsApp] Cancellation notification skipped:', notifErr?.message);
+    }
+    return cancelled;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

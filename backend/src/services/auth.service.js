@@ -44,8 +44,8 @@ export async function registerUser({ name, email, phone, password, role, village
     if (role === 'farmer') {
       const villageId = await resolveVillageId(client, villageName);
       await client.query(
-        `INSERT INTO farmers (user_id, village_id)
-         VALUES ($1, $2)
+        `INSERT INTO farmers (user_id, village_id, whatsapp_opt_in, preferred_language)
+         VALUES ($1, $2, TRUE, 'hi')
          ON CONFLICT (user_id) DO UPDATE SET village_id = COALESCE(EXCLUDED.village_id, farmers.village_id)`,
         [user.id, villageId]
       );

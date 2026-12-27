@@ -84,10 +84,89 @@ export function classifyMetaError(httpStatus, metaCode) {
 
 function getWhatsAppConfig() {
   const enabled = String(process.env.WHATSAPP_ENABLED ?? 'true').toLowerCase() !== 'false';
+  const provider = String(process.env.WHATSAPP_PROVIDER || 'meta').trim().toLowerCase();
   const accessToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
   const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
   const apiVersion = (process.env.WHATSAPP_API_VERSION || 'v22.0').trim();
-  return { enabled, accessToken, phoneNumberId, apiVersion };
+  const openwaBaseUrl = (process.env.OPENWA_BASE_URL || 'http://localhost:8080').trim().replace(/\/$/, '');
+  const openwaApiKey = (process.env.OPENWA_API_KEY || '').trim();
+  return { enabled, provider, accessToken, phoneNumberId, apiVersion, openwaBaseUrl, openwaApiKey };
+}
+
+/**
+ * Send one plain-text message through a local OpenWA Easy API server.
+ * Used when WHATSAPP_PROVIDER=openwa (great for local/hackathon demos).
+ */
+export async function sendTextViaOpenWA({
+  toDigits,
+  text,
+  timeoutMs = 10000,
+  fetchImpl = fetch,
+}) {
+  const { enabled, openwaBaseUrl, openwaApiKey } = getWhatsAppConfig();
+  if (!enabled) {
+    return {
+      ok: false,
+      errorCode: 'WHATSAPP_DISABLED',
+      errorMessage: 'WhatsApp notifications are disabled by WHATSAPP_ENABLED=false.',
+      isPermanent: true,
+    };
+  }
+  if (!openwaBaseUrl) {
+    return {
+      ok: false,
+      errorCode: 'OPENWA_NOT_CONFIGURED',
+      errorMessage: 'OPENWA_BASE_URL is missing.',
+      isPermanent: true,
+    };
+  }
+
+  const url = `${openwaBaseUrl}/api/messages/sendText`;
+  console.log(`[WhatsApp][OpenWA] Sending to ${toDigits}@c.us via ${url} (${String(text || '').length} chars)`);
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(openwaApiKey ? { 'X-API-Key': openwaApiKey } : {}),
+      },
+      body: JSON.stringify({
+        to: `${toDigits}@c.us`,
+        content: String(text || ''),
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    const body = await res.json().catch(() => ({}));
+    console.log(`[WhatsApp][OpenWA] Response HTTP ${res.status}:`, JSON.stringify(body));
+    if (res.ok && body?.success !== false) {
+      const msgId =
+        typeof body?.response === 'string'
+          ? body.response
+          : typeof body?.data === 'string'
+          ? body.data
+          : body?.id || body?.data?.id || `openwa-${Date.now()}`;
+      return { ok: true, messageId: String(msgId), httpStatus: res.status };
+    }
+
+    const errorCode = String(body?.error?.code ?? res.status ?? 'OPENWA_ERROR');
+    const errorMessage =
+      body?.error?.message ||
+      body?.message ||
+      `OpenWA responded with HTTP ${res.status}.`;
+    const isPermanent = res.status >= 400 && res.status < 500 && res.status !== 429;
+    return { ok: false, errorCode, errorMessage, isPermanent, httpStatus: res.status };
+  } catch (err) {
+    const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    return {
+      ok: false,
+      errorCode: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+      errorMessage: isTimeout
+        ? 'Request to OpenWA server timed out.'
+        : err?.message || 'Network error calling OpenWA server.',
+      isPermanent: false,
+    };
+  }
 }
 
 /**
@@ -121,6 +200,7 @@ export async function sendTemplateViaMeta({
   }
 
   const url = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`;
+  console.log(`[WhatsApp][Meta] Sending template "${templateName}" (${languageCode}) to ${toDigits}`);
   const payload = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
@@ -154,6 +234,7 @@ export async function sendTemplateViaMeta({
     });
 
     const body = await res.json().catch(() => ({}));
+    console.log(`[WhatsApp][Meta] Response HTTP ${res.status}:`, JSON.stringify(body));
     if (res.ok && body?.messages?.[0]?.id) {
       return {
         ok: true,
@@ -191,12 +272,16 @@ export async function sendTemplateViaMeta({
 }
 
 async function sendWithRetry(args, maxAttempts = 3, fetchImpl = fetch) {
+  const { provider } = getWhatsAppConfig();
   let lastResult = null;
   let attempts = 0;
 
   for (let i = 1; i <= maxAttempts; i += 1) {
     attempts = i;
-    lastResult = await sendTemplateViaMeta({ ...args, fetchImpl });
+    lastResult =
+      provider === 'openwa'
+        ? await sendTextViaOpenWA({ toDigits: args.toDigits, text: args.text, fetchImpl })
+        : await sendTemplateViaMeta({ ...args, fetchImpl });
     if (lastResult.ok || lastResult.isPermanent) {
       break;
     }
@@ -242,16 +327,20 @@ export async function notifyFarmerEvent({
       idempotencyKey ||
       `${eventType}:f${farmerId || 0}:b${bookingId || 0}:i${invoiceId || 0}:m${maintenanceId || 0}`;
 
-    // Check idempotency before calling Meta API to avoid duplicate messages.
+    console.log(`[WhatsApp] Triggered event="${eventType}" farmerId=${farmerId} bookingId=${bookingId} invoiceId=${invoiceId} key="${key}"`);
+
+    // Check idempotency before calling provider API to avoid duplicate messages.
     const existing = (
       await pool.query('SELECT * FROM notifications WHERE idempotency_key = $1', [key])
     ).rows[0];
     if (existing && ['sent', 'delivered', 'read', 'skipped'].includes(existing.status)) {
+      console.log(`[WhatsApp] Skipped duplicate key="${key}" (existing status=${existing.status}, id=${existing.id})`);
       return { duplicate: true, notification: existing };
     }
 
     const farmer = await loadFarmerContact(farmerId);
     if (!farmer) {
+      console.warn(`[WhatsApp] Skipped: farmer #${farmerId} not found.`);
       return { skipped: true, reason: 'Farmer not found.' };
     }
 
@@ -266,6 +355,7 @@ export async function notifyFarmerEvent({
 
     // Explicit opt-in check: registering a phone number never implies consent.
     if (!farmer.whatsapp_opt_in) {
+      console.log(`[WhatsApp] Skipped NO_CONSENT: farmer #${farmer.id} (${farmer.name}) has whatsapp_opt_in=false`);
       const skippedRow = (
         await pool.query(
           `INSERT INTO notifications (
@@ -296,6 +386,7 @@ export async function notifyFarmerEvent({
     }
 
     if (!phoneCheck.valid) {
+      console.warn(`[WhatsApp] Failed INVALID_PHONE for farmer #${farmer.id}: ${phoneCheck.reason}`);
       const invalidRow = (
         await pool.query(
           `INSERT INTO notifications (
@@ -370,18 +461,21 @@ export async function notifyFarmerEvent({
       row = inserted.rows[0];
     }
 
+    console.log(`[WhatsApp] Sending via provider="${getWhatsAppConfig().provider}" to ${phoneCheck.phone} (${lang}): ${rendered.text}`);
     const result = await sendWithRetry(
       {
         toDigits: phoneCheck.digits,
         templateName: rendered.templateName,
         languageCode: rendered.languageCode,
         params: rendered.params,
+        text: rendered.text,
       },
       maxAttempts,
       fetchImpl
     );
 
     if (result.ok) {
+      console.log(`[WhatsApp] SENT notif #${row.id} to ${phoneCheck.phone} (messageId=${result.messageId}, attempts=${result.attempts})`);
       // Meta accepted the message -> status is 'sent' (NOT 'delivered' until webhook confirms).
       const updated = (
         await pool.query(
@@ -402,6 +496,7 @@ export async function notifyFarmerEvent({
       return { ok: true, notification: updated };
     }
 
+    console.error(`[WhatsApp] FAILED notif #${row.id} to ${phoneCheck.phone}: code=${result.errorCode} message="${result.errorMessage}" permanent=${Boolean(result.isPermanent)} attempts=${result.attempts}`);
     const failed = (
       await pool.query(
         `UPDATE notifications
@@ -495,6 +590,7 @@ export async function retryNotification(id, { fetchImpl = fetch } = {}) {
       templateName: row.template_name,
       languageCode: row.language_code,
       params,
+      text: row.message_text,
     },
     1,
     fetchImpl
