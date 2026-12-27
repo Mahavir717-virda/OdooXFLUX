@@ -114,11 +114,18 @@ export default function WorkTracking() {
     };
   }, [isOperator, isFarmer]);
 
+  const getRemainingCollectible = (job) => {
+    const bal = Number(job?.invoice_balance ?? 0);
+    const pending = Number(job?.invoice_pending_amount ?? 0);
+    return Math.max(0, Number((bal - pending).toFixed(2)));
+  };
+
   const openCollectModal = (job) => {
+    const remaining = getRemainingCollectible(job);
     setCollectingJob(job);
     setPayForm({
-      amount: job.invoice_balance !== undefined && job.invoice_balance !== null ? String(job.invoice_balance) : '',
-      payment_method: isFarmer ? 'upi' : 'cash',
+      amount: remaining > 0 ? String(remaining) : '',
+      payment_method: 'cash',
       transaction_id: '',
       proof_url: '',
       notes: '',
@@ -130,17 +137,17 @@ export default function WorkTracking() {
     e.preventDefault();
     if (!collectingJob) return;
     const amt = Number(payForm.amount);
-    const maxBal = Number(collectingJob.invoice_balance ?? 0);
+    const maxBal = getRemainingCollectible(collectingJob);
+    if (maxBal <= 0) {
+      setPayError('A payment covering this invoice is already pending Admin verification.');
+      return;
+    }
     if (!Number.isFinite(amt) || amt <= 0) {
       setPayError('Enter a valid payment amount greater than ₹0.');
       return;
     }
     if (amt > maxBal) {
-      setPayError(`Amount cannot exceed the outstanding balance (₹${maxBal.toFixed(2)}).`);
-      return;
-    }
-    if (payForm.payment_method === 'upi' && !payForm.transaction_id.trim()) {
-      setPayError('UPI transaction reference / UTR number is required.');
+      setPayError(`Amount cannot exceed the remaining collectible balance (₹${maxBal.toFixed(2)}).`);
       return;
     }
     setSubmittingPay(true);
@@ -168,8 +175,16 @@ export default function WorkTracking() {
 
   const handleStartJob = async (e) => {
     e.preventDefault();
-    if (startMeter === '' || Number(startMeter) < 0) {
-      setStartError('Enter a valid starting meter reading (0 or greater).');
+    const val = Number(startMeter);
+    const currentMeter = Number(startingJob?.equipment_meter_reading ?? 0);
+    if (startMeter === '' || !Number.isFinite(val) || val < 0) {
+      setStartError('Enter a valid starting engine meter reading (0 or greater).');
+      return;
+    }
+    if (Number.isFinite(currentMeter) && val < currentMeter) {
+      setStartError(
+        `Starting reading (${val} hrs) cannot be less than the machine's current meter (${currentMeter} hrs).`
+      );
       return;
     }
     setStarting(true);
@@ -177,9 +192,9 @@ export default function WorkTracking() {
     setSuccess('');
     try {
       await workTrackingApi.startJob(getId(startingJob), {
-        start_meter_reading: Number(startMeter),
+        start_meter_reading: val,
       });
-      setSuccess('Job started with starting meter reading recorded.');
+      setSuccess('Job started with starting engine meter reading recorded.');
       setStartingJob(null);
       setStartMeter('');
       await loadJobs();
@@ -206,27 +221,47 @@ export default function WorkTracking() {
   const handleCompleteSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
-    const startReading = Number(
-      completingJob?.start_meter_reading ?? completingJob?.startMeter ?? 0
-    );
+    const rawStart = completingJob?.start_meter_reading ?? completingJob?.start_meter ?? completingJob?.startMeter;
+    const hasStart = rawStart !== undefined && rawStart !== null && rawStart !== '';
+    const startReading = hasStart ? Number(rawStart) : 0;
+    const endReading = Number(completeForm.end_meter_reading);
 
-    if (completeForm.end_meter_reading === '' || Number(completeForm.end_meter_reading) < 0) {
-      errors.end_meter_reading = 'Enter a valid ending meter reading.';
-    } else if (
-      completingJob?.start_meter_reading !== undefined &&
-      Number(completeForm.end_meter_reading) < startReading
+    if (
+      completeForm.end_meter_reading === '' ||
+      !Number.isFinite(endReading) ||
+      endReading < 0
     ) {
-      errors.end_meter_reading = `Ending reading must be ≥ starting reading (${startReading}).`;
+      errors.end_meter_reading = 'Enter a valid ending engine meter reading.';
+    } else if (hasStart && endReading < startReading) {
+      errors.end_meter_reading = `Ending reading must be ≥ starting reading (${startReading} hrs).`;
+    } else if (hasStart && endReading === startReading) {
+      errors.end_meter_reading = `Ending reading must be greater than starting reading (${startReading} hrs) to record working hours.`;
     }
 
-    if (completeForm.actual_hours === '' || Number(completeForm.actual_hours) <= 0) {
-      errors.actual_hours = 'Enter actual working hours (> 0).';
+    const calculatedHours =
+      hasStart && Number.isFinite(endReading) && endReading > startReading
+        ? Number((endReading - startReading).toFixed(2))
+        : Number(completeForm.actual_hours);
+
+    if (!Number.isFinite(calculatedHours) || calculatedHours <= 0) {
+      errors.actual_hours = 'Actual working hours must be greater than 0 (auto-calculated from meter readings).';
     }
+    const bookedAreaRaw = completingJob?.area_acres ?? completingJob?.planned_area_acres;
+    const bookedArea =
+      bookedAreaRaw !== undefined && bookedAreaRaw !== null && bookedAreaRaw !== ''
+        ? Number(bookedAreaRaw)
+        : null;
     if (
       completeForm.actual_area_acres === '' ||
       Number(completeForm.actual_area_acres) <= 0
     ) {
       errors.actual_area_acres = 'Enter actual completed area in acres (> 0).';
+    } else if (
+      bookedArea !== null &&
+      Number.isFinite(bookedArea) &&
+      Number(completeForm.actual_area_acres) > bookedArea
+    ) {
+      errors.actual_area_acres = `Completed area cannot exceed the farmer's land area (${bookedArea} acres).`;
     }
 
     setCompleteErrors(errors);
@@ -238,9 +273,9 @@ export default function WorkTracking() {
 
     try {
       await workTrackingApi.completeJob(getId(completingJob), {
-        end_meter: Number(completeForm.end_meter_reading),
-        end_meter_reading: Number(completeForm.end_meter_reading),
-        actual_hours: Number(completeForm.actual_hours),
+        end_meter: endReading,
+        end_meter_reading: endReading,
+        actual_hours: calculatedHours,
         actual_area_acres: Number(completeForm.actual_area_acres),
         photo_url: completeForm.photo_url.trim() || undefined,
         notes: completeForm.notes.trim() || undefined,
@@ -335,11 +370,13 @@ export default function WorkTracking() {
         const canComplete =
           isOperator &&
           (status === 'in progress' || status === 'in_progress' || status === 'started');
+        const remainingToCollect = getRemainingCollectible(row);
+        const hasPendingPay = Number(row.invoice_pending_amount ?? 0) > 0;
         const canCollect =
           isOperator &&
           status === 'completed' &&
           Boolean(row.invoice_id) &&
-          Number(row.invoice_balance ?? 0) > 0;
+          remainingToCollect > 0;
 
         return (
           <div className="row-actions">
@@ -377,6 +414,13 @@ export default function WorkTracking() {
                 Record Payment
               </Button>
             )}
+            {isOperator &&
+              status === 'completed' &&
+              Boolean(row.invoice_id) &&
+              remainingToCollect <= 0 &&
+              hasPendingPay && (
+                <StatusBadge status="Pending Verification" />
+              )}
             <button
               type="button"
               className="icon-btn"
@@ -546,14 +590,18 @@ export default function WorkTracking() {
               {
                 key: 'actions',
                 label: 'Action',
-                render: (r) =>
-                  Number(r.invoice_balance || 0) > 0 ? (
+                render: (r) => {
+                  const remaining = getRemainingCollectible(r);
+                  if (Number(r.invoice_balance || 0) <= 0) return 'Paid';
+                  if (remaining <= 0 && Number(r.invoice_pending_amount || 0) > 0) {
+                    return <StatusBadge status="Pending Verification" />;
+                  }
+                  return (
                     <Button variant="primary" size="sm" icon={IndianRupee} onClick={() => openCollectModal(r)}>
-                      Submit Payment
+                      Submit Cash Payment
                     </Button>
-                  ) : (
-                    'Paid'
-                  ),
+                  );
+                },
               },
             ]}
             rows={jobs.filter((j) => j.invoice_id)}
@@ -592,7 +640,7 @@ export default function WorkTracking() {
             rows={submissions}
             loading={loading}
             emptyTitle="No payment submissions yet"
-            emptyDescription="Submit cash or UPI collections from completed jobs with an outstanding balance."
+            emptyDescription="Submit cash collections from completed jobs with an outstanding balance."
           />
         ) : activeTab === 'jobs' && !isFarmer ? (
           <DataTable
@@ -643,16 +691,22 @@ export default function WorkTracking() {
             </div>
           )}
           <InputField
-            label="Starting Meter Reading (Hours)"
+            label="Starting Engine Meter (hrs)"
             name="start_meter_reading"
             type="number"
-            min="0"
+            min={Number(startingJob?.equipment_meter_reading ?? 0)}
             step="0.1"
             value={startMeter}
             onChange={(e) => {
               setStartMeter(e.target.value);
               setStartError('');
             }}
+            helperText={
+              startingJob?.equipment_meter_reading !== undefined &&
+              startingJob?.equipment_meter_reading !== null
+                ? `Engine hour-meter dial on machine (current: ${startingJob.equipment_meter_reading} hrs).`
+                : 'Engine hour-meter dial reading on machine.'
+            }
             placeholder="e.g. 1240.5"
             required
             disabled={starting}
@@ -699,29 +753,45 @@ export default function WorkTracking() {
           )}
           <div className="form-grid">
             <InputField
-              label="Ending Meter Reading (Hours)"
+              label="Ending Engine Meter (hrs)"
               name="end_meter_reading"
               type="number"
-              min="0"
+              min={
+                completingJob?.start_meter_reading ?? completingJob?.start_meter ?? 0
+              }
               step="0.1"
               value={completeForm.end_meter_reading}
-              onChange={(e) =>
-                setCompleteForm((p) => ({ ...p, end_meter_reading: e.target.value }))
-              }
+              onChange={(e) => {
+                const val = e.target.value;
+                const rawStart =
+                  completingJob?.start_meter_reading ?? completingJob?.start_meter ?? 0;
+                const startNum = Number(rawStart);
+                const endNum = Number(val);
+                const autoHrs =
+                  val !== '' && Number.isFinite(endNum) && Number.isFinite(startNum) && endNum >= startNum
+                    ? String(Number((endNum - startNum).toFixed(2)))
+                    : '';
+                setCompleteForm((p) => ({
+                  ...p,
+                  end_meter_reading: val,
+                  actual_hours: autoHrs,
+                }));
+                setCompleteErrors((p) => ({ ...p, end_meter_reading: '', actual_hours: '' }));
+              }}
+              helperText={`Engine hour-meter dial (must be > ${completingJob?.start_meter_reading ?? completingJob?.start_meter ?? 0} hrs).`}
               error={completeErrors.end_meter_reading}
               required
               disabled={completing}
             />
             <InputField
-              label="Actual Working Hours"
+              label="Actual Working Hours (Auto)"
               name="actual_hours"
               type="number"
-              min="0.1"
-              step="0.1"
+              min="0.01"
+              step="0.01"
               value={completeForm.actual_hours}
-              onChange={(e) =>
-                setCompleteForm((p) => ({ ...p, actual_hours: e.target.value }))
-              }
+              readOnly
+              helperText="Auto-calculated: Ending Meter − Starting Meter"
               error={completeErrors.actual_hours}
               required
               disabled={completing}
@@ -731,10 +801,19 @@ export default function WorkTracking() {
               name="actual_area_acres"
               type="number"
               min="0.1"
+              max={
+                completingJob?.area_acres ?? completingJob?.planned_area_acres ?? undefined
+              }
               step="0.1"
               value={completeForm.actual_area_acres}
-              onChange={(e) =>
-                setCompleteForm((p) => ({ ...p, actual_area_acres: e.target.value }))
+              onChange={(e) => {
+                setCompleteForm((p) => ({ ...p, actual_area_acres: e.target.value }));
+                setCompleteErrors((p) => ({ ...p, actual_area_acres: '' }));
+              }}
+              helperText={
+                completingJob?.area_acres ?? completingJob?.planned_area_acres
+                  ? `Must be less than or equal to ${completingJob.area_acres ?? completingJob.planned_area_acres} acres.`
+                  : undefined
               }
               error={completeErrors.actual_area_acres}
               required
@@ -960,28 +1039,20 @@ export default function WorkTracking() {
                 disabled={submittingPay}
               />
               <InputField
-                label="Payment Method *"
+                label="Payment Method"
                 name="op_pay_method"
-                as="select"
-                options={[
-                  { value: 'cash', label: 'Cash' },
-                  { value: 'upi', label: 'UPI' },
-                ]}
-                value={payForm.payment_method}
-                onChange={(e) => setPayForm((p) => ({ ...p, payment_method: e.target.value }))}
+                value="Cash"
+                readOnly
+                disabled
+              />
+              <InputField
+                label="Reference Note (Optional)"
+                name="op_pay_ref"
+                value={payForm.transaction_id}
+                onChange={(e) => setPayForm((p) => ({ ...p, transaction_id: e.target.value }))}
+                fullWidth
                 disabled={submittingPay}
               />
-              {payForm.payment_method === 'upi' && (
-                <InputField
-                  label="UPI Transaction / UTR Reference *"
-                  name="op_pay_ref"
-                  value={payForm.transaction_id}
-                  onChange={(e) => setPayForm((p) => ({ ...p, transaction_id: e.target.value }))}
-                  required
-                  fullWidth
-                  disabled={submittingPay}
-                />
-              )}
               <InputField
                 label="Payment Proof URL (Optional)"
                 name="op_pay_proof"

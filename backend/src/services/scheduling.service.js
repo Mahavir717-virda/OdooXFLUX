@@ -67,15 +67,32 @@ export async function getFleetSummary({ date, include_tools } = {}) {
      eq_state AS (
        SELECT e.id,
               e.equipment_type,
+              e.rental_rate,
+              e.rental_unit,
               CASE
-                WHEN e.status = 'maintenance'
-                  OR ($1::date IS NOT NULL AND EXISTS (
-                    SELECT 1 FROM maintenance m
-                    WHERE m.equipment_id = e.id
-                      AND m.status IN ('pending', 'in_progress')
-                      AND m.maintenance_date <= $1::date
-                      AND COALESCE(m.scheduled_end_date, m.maintenance_date) >= $1::date
-                  )) THEN 'maintenance'
+                WHEN (
+                  ($1::date IS NULL AND e.status = 'maintenance')
+                  OR ($1::date IS NOT NULL AND (
+                    EXISTS (
+                      SELECT 1 FROM maintenance m
+                      WHERE m.equipment_id = e.id
+                        AND m.status IN ('pending', 'in_progress')
+                        AND m.maintenance_date <= $1::date
+                        AND (
+                          m.scheduled_end_date IS NULL
+                          OR m.scheduled_end_date >= $1::date
+                        )
+                    )
+                    OR (
+                      e.status = 'maintenance'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM maintenance m
+                        WHERE m.equipment_id = e.id
+                          AND m.status IN ('pending', 'in_progress')
+                      )
+                    )
+                  ))
+                ) THEN 'maintenance'
                 WHEN EXISTS (
                     SELECT 1 FROM booking_assignments ba
                     WHERE ba.equipment_id = e.id
@@ -98,7 +115,10 @@ export async function getFleetSummary({ date, include_tools } = {}) {
             COUNT(e.id)::int AS total,
             COUNT(e.id) FILTER (WHERE e.live_state = 'available')::int AS available,
             COUNT(e.id) FILTER (WHERE e.live_state = 'busy')::int AS busy,
-            COUNT(e.id) FILTER (WHERE e.live_state = 'maintenance')::int AS maintenance
+            COUNT(e.id) FILTER (WHERE e.live_state = 'maintenance')::int AS maintenance,
+            MIN(e.rental_rate)::float8 AS min_rate,
+            MAX(e.rental_rate)::float8 AS max_rate,
+            (ARRAY_AGG(e.rental_unit ORDER BY e.id ASC) FILTER (WHERE e.rental_unit IS NOT NULL))[1] AS rental_unit
      FROM categories c
      LEFT JOIN eq_state e ON e.equipment_type = c.equipment_type
      GROUP BY c.equipment_type, c.label, c.sort_order
@@ -424,6 +444,12 @@ export async function createAssignment({
       "UPDATE equipment SET status = 'booked' WHERE id = $1 AND status = 'available'",
       [equipment_id]
     );
+    if (operator_id) {
+      await client.query(
+        "UPDATE operators SET status = 'assigned' WHERE id = $1 AND status = 'available'",
+        [operator_id]
+      );
+    }
     await client.query('COMMIT');
 
     const assignment = result.rows[0];

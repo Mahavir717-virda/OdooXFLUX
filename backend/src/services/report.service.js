@@ -11,6 +11,17 @@ function getSeasonRange(season) {
   return null;
 }
 
+function daysBetweenInclusive(fromStr, toStr) {
+  const [fy, fm, fd] = String(fromStr).split('-').map(Number);
+  const [ty, tm, td] = String(toStr).split('-').map(Number);
+  if (!fy || !fm || !fd || !ty || !tm || !td) return 1;
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  return Math.max(1, Math.floor((toUtc - fromUtc) / 86400000) + 1);
+}
+
+const DAILY_OPERATING_HOURS = 10;
+
 export async function dashboard({ from_date, to_date, season } = {}) {
   const seasonRange = !from_date && !to_date ? getSeasonRange(season) : null;
   const rangeFrom =
@@ -19,6 +30,7 @@ export async function dashboard({ from_date, to_date, season } = {}) {
     new Date(new Date().getFullYear(), 3, 1).toISOString().slice(0, 10);
   const rangeTo =
     to_date || seasonRange?.to || new Date().toISOString().slice(0, 10);
+  const periodDays = daysBetweenInclusive(rangeFrom, rangeTo);
 
   const [
     headline,
@@ -40,11 +52,12 @@ export async function dashboard({ from_date, to_date, season } = {}) {
               COALESCE(SUM(amount) FILTER (WHERE payment_date::date >= date_trunc('week', CURRENT_DATE)::date), 0) AS income_this_week,
               COALESCE(SUM(amount) FILTER (WHERE payment_date::date BETWEEN $1 AND $2), 0) AS income_this_season
        FROM payments
-       WHERE COALESCE(is_reversed, FALSE) = FALSE`,
+       WHERE verification_status = 'verified'
+         AND COALESCE(is_reversed, FALSE) = FALSE`,
       [rangeFrom, rangeTo]
     ),
     one(
-      `SELECT e.id, e.name, COALESCE(SUM(i.total_amount), 0) AS income
+      `SELECT e.id, e.name, e.code, e.equipment_type, COALESCE(SUM(i.total_amount), 0) AS income
        FROM equipment e
        LEFT JOIN booking_assignments ba
          ON ba.equipment_id = e.id AND ba.status <> 'cancelled'
@@ -54,13 +67,17 @@ export async function dashboard({ from_date, to_date, season } = {}) {
          ON i.booking_id = b.id
         AND i.status <> 'cancelled'
         AND i.invoice_date BETWEEN $1 AND $2
-       GROUP BY e.id, e.name
-       ORDER BY income DESC`,
+       GROUP BY e.id, e.name, e.code, e.equipment_type
+       ORDER BY income DESC, e.id ASC`,
       [rangeFrom, rangeTo]
     ),
     one(
       `SELECT e.id,
               e.name,
+              e.code,
+              e.equipment_type,
+              COALESCE(f.fuel_cost, 0) AS fuel_cost,
+              COALESCE(m.maintenance_cost, 0) AS maintenance_cost,
               COALESCE(f.fuel_cost, 0) + COALESCE(m.maintenance_cost, 0) AS running_cost
        FROM equipment e
        LEFT JOIN (
@@ -75,27 +92,45 @@ export async function dashboard({ from_date, to_date, season } = {}) {
          WHERE maintenance_date BETWEEN $1 AND $2
          GROUP BY equipment_id
        ) m ON m.equipment_id = e.id
-       ORDER BY running_cost DESC`,
+       ORDER BY running_cost DESC, e.id ASC`,
       [rangeFrom, rangeTo]
     ),
     one(
       `SELECT e.id,
               e.name,
+              e.code,
+              e.equipment_type,
               COALESCE(SUM(w.actual_hours), 0) AS completed_hours,
-              COALESCE(SUM(EXTRACT(EPOCH FROM (ba.end_time - ba.start_time)) / 3600), 0) AS scheduled_hours
+              COALESCE(SUM(EXTRACT(EPOCH FROM (ba.end_time - ba.start_time)) / 3600), 0) AS scheduled_hours,
+              COALESCE(mt.downtime_days, 0)::int AS downtime_days,
+              GREATEST(
+                COALESCE(SUM(w.actual_hours), 0),
+                ($3::int - COALESCE(mt.downtime_days, 0)::int) * $4::int
+              ) AS available_hours
        FROM equipment e
        LEFT JOIN booking_assignments ba
          ON ba.equipment_id = e.id
         AND ba.status <> 'cancelled'
         AND ba.start_time::date BETWEEN $1 AND $2
        LEFT JOIN work_logs w ON w.booking_id = ba.booking_id AND w.completed_at IS NOT NULL
-       GROUP BY e.id, e.name
-       ORDER BY completed_hours DESC`,
-      [rangeFrom, rangeTo]
+       LEFT JOIN (
+         SELECT equipment_id,
+                COUNT(DISTINCT maintenance_date)::int AS downtime_days
+         FROM maintenance
+         WHERE maintenance_date BETWEEN $1 AND $2
+           AND status IN ('in_progress', 'completed')
+         GROUP BY equipment_id
+       ) mt ON mt.equipment_id = e.id
+       GROUP BY e.id, e.name, e.code, e.equipment_type, mt.downtime_days
+       ORDER BY completed_hours DESC, e.id ASC`,
+      [rangeFrom, rangeTo, periodDays, DAILY_OPERATING_HOURS]
     ),
     one(
       `SELECT e.id,
               e.name,
+              e.code,
+              e.equipment_type,
+              COUNT(ba.id) FILTER (WHERE ba.status = 'completed')::int AS completed_assignments,
               GREATEST(
                 0,
                 COALESCE(SUM(EXTRACT(EPOCH FROM (ba.end_time - ba.start_time)) / 3600) FILTER (WHERE ba.status = 'completed'), 0)
@@ -106,7 +141,7 @@ export async function dashboard({ from_date, to_date, season } = {}) {
          ON ba.equipment_id = e.id
         AND ba.start_time::date BETWEEN $1 AND $2
        LEFT JOIN work_logs w ON w.booking_id = ba.booking_id
-       GROUP BY e.id, e.name`,
+       GROUP BY e.id, e.name, e.code, e.equipment_type`,
       [rangeFrom, rangeTo]
     ),
     one(
@@ -148,7 +183,8 @@ export async function dashboard({ from_date, to_date, season } = {}) {
     one(
       `SELECT payment_method, COALESCE(SUM(amount), 0) AS amount
        FROM payments
-       WHERE payment_method IN ('cash', 'upi')
+       WHERE payment_method = 'cash'
+         AND verification_status = 'verified'
          AND COALESCE(is_reversed, FALSE) = FALSE
          AND payment_date::date BETWEEN $1 AND $2
        GROUP BY payment_method`,
@@ -171,7 +207,11 @@ export async function dashboard({ from_date, to_date, season } = {}) {
     ),
     one(
       `SELECT m.id,
+              e.id AS equipment_id,
               e.name AS equipment_name,
+              e.code AS equipment_code,
+              e.equipment_type,
+              m.status AS maintenance_status,
               m.next_service_hours,
               e.meter_reading,
               (m.next_service_hours - e.meter_reading) AS hours_until_service

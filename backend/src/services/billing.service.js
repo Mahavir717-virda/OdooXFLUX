@@ -90,6 +90,7 @@ async function invoiceDetail(client, id) {
               b.id AS booking_id,
               b.crop,
               b.equipment_type,
+              TO_CHAR(COALESCE(b.requested_date, tr.checkout_date::date), 'YYYY-MM-DD') AS requested_date,
               b.area_acres AS planned_area_acres,
               b.farmer_id AS booking_farmer_id,
               w.id AS job_id,
@@ -110,7 +111,7 @@ async function invoiceDetail(client, id) {
               u.name AS farmer_name,
               u.phone AS farmer_phone,
               u.email AS farmer_email,
-              v.id AS village_id,
+              COALESCE(bv.id, fv.id) AS village_id,
               COALESCE(bv.name, fv.name) AS village_name
        FROM invoices i
        LEFT JOIN bookings b ON b.id = i.booking_id
@@ -239,11 +240,19 @@ export async function generateBookingInvoice(
     const quantity =
       rentalUnit === 'acre'
         ? job.actual_area_acres ?? job.planned_area_acres
+        : rentalUnit === 'day'
+        ? Math.max(1, Math.ceil(Number(job.actual_hours ?? 24) / 24))
         : job.actual_hours;
 
     if (quantity == null || Number(quantity) < 0) {
       throw fail(
-        `Completed ${rentalUnit === 'acre' ? 'area (acres)' : 'working hours'} are required before billing.`,
+        `Completed ${
+          rentalUnit === 'acre'
+            ? 'area (acres)'
+            : rentalUnit === 'day'
+            ? 'rental days'
+            : 'working hours'
+        } are required before billing.`,
         400
       );
     }
@@ -547,7 +556,14 @@ export async function listInvoices(filters = {}, user = null) {
   const r = await pool.query(
     `SELECT i.*,
             b.equipment_type,
+            b.area_acres AS planned_area_acres,
+            TO_CHAR(COALESCE(b.requested_date, tr.checkout_date::date), 'YYYY-MM-DD') AS requested_date,
             w.id AS job_id,
+            w.actual_area_acres,
+            w.actual_hours,
+            ili.quantity AS charged_quantity,
+            ili.unit AS charged_unit,
+            ili.unit_rate AS charged_unit_rate,
             COALESCE(be.name, tre.name) AS equipment_name,
             ou.name AS operator_name,
             u.name AS farmer_name,
@@ -557,6 +573,13 @@ export async function listInvoices(filters = {}, user = null) {
      FROM invoices i
      LEFT JOIN bookings b ON b.id = i.booking_id
      LEFT JOIN work_logs w ON w.booking_id = b.id
+     LEFT JOIN LATERAL (
+       SELECT quantity, unit, unit_rate
+       FROM invoice_line_items
+       WHERE invoice_id = i.id AND unit IN ('acre', 'hour', 'day')
+       ORDER BY id ASC
+       LIMIT 1
+     ) ili ON TRUE
      LEFT JOIN booking_assignments ba ON ba.booking_id = b.id AND ba.status <> 'cancelled'
      LEFT JOIN equipment be ON be.id = ba.equipment_id
      LEFT JOIN operators o ON o.id = ba.operator_id

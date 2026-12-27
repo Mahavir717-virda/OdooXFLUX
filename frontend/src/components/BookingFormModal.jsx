@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import Modal from './Modal';
 import Button from './Button';
 import { ErrorBanner } from './StateMessage';
@@ -75,6 +75,28 @@ function getTodayIST() {
   }).format(new Date());
 }
 
+function formatRateRange(fallbackRate, stats) {
+  const minR =
+    stats && stats.min_rate !== null && stats.min_rate !== undefined
+      ? Number(stats.min_rate)
+      : null;
+  const maxR =
+    stats && stats.max_rate !== null && stats.max_rate !== undefined
+      ? Number(stats.max_rate)
+      : null;
+  if (Number.isFinite(minR) && Number.isFinite(maxR)) {
+    if (Math.abs(maxR - minR) < 0.005) {
+      return `₹${minR.toLocaleString('en-IN')}`;
+    }
+    return `₹${minR.toLocaleString('en-IN')}–₹${maxR.toLocaleString('en-IN')}`;
+  }
+  return `₹${Number(fallbackRate || 0).toLocaleString('en-IN')}`;
+}
+
+function getBillingUnit(fallbackUnit, stats) {
+  return stats?.rental_unit || fallbackUnit;
+}
+
 function getId(item) {
   return item?.id ?? item?._id ?? '';
 }
@@ -135,20 +157,24 @@ function WizardContent({
   );
   const [notes, setNotes] = useState(() => editingBooking?.notes || '');
   const [availabilityMap, setAvailabilityMap] = useState({});
+  const [availDateLoaded, setAvailDateLoaded] = useState('');
   const [availLoading, setAvailLoading] = useState(true);
   const [availError, setAvailError] = useState('');
+  const availReqRef = useRef(0);
 
-  // Load live equipment availability counts (including tools) for the selected date
-  useEffect(() => {
-    let active = true;
-    const targetDate = requestedDate || todayIST;
-    schedulingApi
-      .getFleetSummary({
-        date: targetDate,
-        include_tools: true,
-      })
-      .then((rows) => {
-        if (!active) return;
+  const targetDate = requestedDate || todayIST;
+
+  // Load live equipment availability, rates & units (including tools) for the selected date
+  const fetchAvailability = useCallback(
+    async ({ silent = false } = {}) => {
+      const reqId = ++availReqRef.current;
+      if (!silent) setAvailLoading(true);
+      try {
+        const rows = await schedulingApi.getFleetSummary({
+          date: targetDate,
+          include_tools: true,
+        });
+        if (reqId !== availReqRef.current) return;
         const map = {};
         for (const r of Array.isArray(rows) ? rows : []) {
           if (r?.equipment_type) {
@@ -156,21 +182,52 @@ function WizardContent({
           }
         }
         setAvailabilityMap(map);
+        setAvailDateLoaded(targetDate);
         setAvailError('');
-      })
-      .catch((err) => {
-        if (!active) return;
+      } catch (err) {
+        if (reqId !== availReqRef.current) return;
         console.error('[BookingFormModal] fleet-summary error:', err);
-        setAvailabilityMap({});
         setAvailError(err?.message || 'Could not load live availability counts.');
-      })
-      .finally(() => {
-        if (active) setAvailLoading(false);
-      });
-    return () => {
-      active = false;
+      } finally {
+        if (reqId === availReqRef.current) setAvailLoading(false);
+      }
+    },
+    [targetDate]
+  );
+
+  // Fetch immediately on open and whenever requested date changes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchAvailability();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchAvailability]);
+
+  // Refresh automatically on window focus, tab visibility restore, and every 15s while open
+  useEffect(() => {
+    const handleFocus = () => {
+      fetchAvailability({ silent: true });
     };
-  }, [requestedDate, todayIST]);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchAvailability({ silent: true });
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchAvailability({ silent: true });
+      }
+    }, 15000);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(interval);
+    };
+  }, [fetchAvailability]);
+
+  const dateSyncPending = availLoading && availDateLoaded !== targetDate;
 
   const convertedAcres = useMemo(() => {
     const val = Number(areaValue);
@@ -403,12 +460,25 @@ function WizardContent({
 
           <div className="bw-section-head">
             <h4 className="bw-section-title">Select rentals (multiple allowed)</h4>
-            <span className="bw-count-badge">{selectedRentals.length} selected</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Refresh live availability & rates"
+                aria-label="Refresh live availability and rates"
+                onClick={() => fetchAvailability()}
+                disabled={availLoading}
+                style={{ width: 26, height: 26 }}
+              >
+                <RefreshCw size={13} />
+              </button>
+              <span className="bw-count-badge">{selectedRentals.length} selected</span>
+            </div>
           </div>
 
           {availError && (
-            <div style={{ marginBottom: 10 }}>
-              <ErrorBanner message={availError} />
+            <div style={{ marginBottom: 6 }}>
+              <ErrorBanner message={availError} onRetry={() => fetchAvailability()} />
             </div>
           )}
 
@@ -416,18 +486,22 @@ function WizardContent({
             {RENTAL_OPTIONS.map((item) => {
               const selected = selectedRentals.includes(item.equipment_type);
               const stats = availabilityMap[item.equipment_type];
-              const availCount = stats ? Number(stats.available ?? 0) : null;
-              const totalCount = stats ? Number(stats.total ?? 0) : null;
-              const noneAvailable = Boolean(stats) && availCount <= 0;
+              const hasFreshStats = Boolean(stats) && availDateLoaded === targetDate;
+              const availCount = hasFreshStats ? Math.max(0, Number(stats.available ?? 0)) : null;
+              const totalCount = hasFreshStats ? Math.max(0, Number(stats.total ?? 0)) : null;
+              const noneAvailable = hasFreshStats && availCount <= 0;
+              const noMachines = hasFreshStats && totalCount === 0;
               const keptSameEditingItem =
                 Boolean(editingBooking) &&
                 originalTypes.includes(item.equipment_type) &&
-                (requestedDate || todayIST) === originalDate;
+                targetDate === originalDate;
               const adjustedAvail =
-                stats && selected && !keptSameEditingItem
+                hasFreshStats && selected && !keptSameEditingItem
                   ? Math.max(0, availCount - 1)
                   : availCount;
               const isDisabled = isFarmer && noneAvailable && !selected && !keptSameEditingItem;
+              const rateDisplay = formatRateRange(item.rate, stats);
+              const unitDisplay = getBillingUnit(item.billing_unit, stats);
               return (
                 <button
                   type="button"
@@ -446,24 +520,26 @@ function WizardContent({
                   <div className="bw-rental-body">
                     <p className="bw-rental-name">{item.label}</p>
                     <p className="bw-rental-price">
-                      ₹{item.rate.toLocaleString('en-IN')}{' '}
-                      <span className="bw-rental-unit">/ {item.billing_unit}</span>
+                      {rateDisplay}{' '}
+                      <span className="bw-rental-unit">/ {unitDisplay}</span>
                     </p>
                     <p
                       className="bw-rental-avail"
                       style={{
                         color: noneAvailable && !selected
                           ? '#8c3f31'
-                          : stats
+                          : hasFreshStats
                           ? '#1f6f43'
                           : 'var(--color-text-muted)',
                       }}
                     >
-                      {availLoading && !stats
+                      {!hasFreshStats && availLoading
                         ? 'Checking availability...'
-                        : stats
+                        : hasFreshStats
                         ? noneAvailable && !selected
-                          ? `0 / ${totalCount} available (full)`
+                          ? noMachines
+                            ? '0 / 0 available (none)'
+                            : `0 / ${totalCount} available (full)`
                           : `${adjustedAvail} / ${totalCount} available`
                         : 'Availability unavailable'}
                     </p>
@@ -484,11 +560,15 @@ function WizardContent({
             <div className="bw-summary-box">
               <p className="bw-summary-title">Selected Rentals</p>
               <div className="bw-chips">
-                {selectedRentalObjects.map((item) => (
-                  <span key={item.equipment_type} className="bw-chip">
-                    {item.label} — ₹{item.rate.toLocaleString('en-IN')}/{item.billing_unit}
-                  </span>
-                ))}
+                {selectedRentalObjects.map((item) => {
+                  const stats = availabilityMap[item.equipment_type];
+                  return (
+                    <span key={item.equipment_type} className="bw-chip">
+                      {item.label} — {formatRateRange(item.rate, stats)}/
+                      {getBillingUnit(item.billing_unit, stats)}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -625,7 +705,10 @@ function WizardContent({
             <p className="bw-summary-row">
               <strong>Rentals:</strong>{' '}
               {selectedRentalObjects
-                .map((r) => `${r.label} (₹${r.rate.toLocaleString('en-IN')}/${r.billing_unit})`)
+                .map((r) => {
+                  const stats = availabilityMap[r.equipment_type];
+                  return `${r.label} (${formatRateRange(r.rate, stats)}/${getBillingUnit(r.billing_unit, stats)})`;
+                })
                 .join(', ')}
             </p>
             <p className="bw-summary-row">
@@ -640,12 +723,18 @@ function WizardContent({
             </p>
             {selectedRentalObjects.map((r) => {
               const stats = availabilityMap[r.equipment_type];
-              if (!stats) return null;
+              if (!stats || availDateLoaded !== targetDate) {
+                return (
+                  <p key={r.equipment_type} className="bw-summary-row" style={{ color: 'var(--color-text-muted)' }}>
+                    <strong>{r.label}:</strong> Checking availability for {targetDate}...
+                  </p>
+                );
+              }
               const rawAvail = Number(stats.available ?? 0);
               const keptSameEditingItem =
                 Boolean(editingBooking) &&
                 originalTypes.includes(r.equipment_type) &&
-                (requestedDate || todayIST) === originalDate;
+                targetDate === originalDate;
               const adjustedAvail = keptSameEditingItem
                 ? rawAvail
                 : Math.max(0, rawAvail - 1);
@@ -656,7 +745,7 @@ function WizardContent({
                   className="bw-summary-row"
                   style={{ color: none ? '#8c3f31' : '#1f6f43', fontWeight: 500 }}
                 >
-                  <strong>{r.label}:</strong> {adjustedAvail} / {stats.total} available on {requestedDate}
+                  <strong>{r.label}:</strong> {adjustedAvail} / {stats.total} available on {targetDate}
                   {none
                     ? isFarmer
                       ? ' — not available. Please choose another date or go back to change rental.'
@@ -682,12 +771,12 @@ function WizardContent({
         )}
 
         {step < STEPS.length - 1 ? (
-          <Button key="bw-next-btn" type="button" onClick={handleNext}>
+          <Button key="bw-next-btn" type="button" onClick={handleNext} disabled={dateSyncPending}>
             Next <ChevronRight size={16} />
           </Button>
         ) : (
-          <Button key="bw-submit-btn" type="submit" disabled={submitting}>
-            {submitting ? 'Submitting...' : editingBooking ? 'Update Booking' : 'Confirm Booking'}
+          <Button key="bw-submit-btn" type="submit" disabled={submitting || dateSyncPending}>
+            {submitting ? 'Submitting...' : dateSyncPending ? 'Checking...' : editingBooking ? 'Update Booking' : 'Confirm Booking'}
           </Button>
         )}
       </div>

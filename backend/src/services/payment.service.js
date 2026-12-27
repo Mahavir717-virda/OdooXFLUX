@@ -94,21 +94,6 @@ export async function recordPayment({
     if (invoice.status === 'draft')
       throw fail('Finalize the draft invoice before recording a payment.', 400);
 
-    // Check active duplicate UPI reference (exclude rejected & reversed)
-    const method = String(payment_method || '').toLowerCase();
-    if (method === 'upi' && transaction_id) {
-      const duplicate = await c.query(
-        `SELECT id FROM payments
-         WHERE transaction_id = $1
-           AND COALESCE(is_reversed, FALSE) = FALSE
-           AND verification_status <> 'rejected'
-         FOR UPDATE`,
-        [transaction_id]
-      );
-      if (duplicate.rows[0])
-        throw fail('An active payment with this UPI transaction reference already exists.');
-    }
-
     const amt = roundMoney(amount);
     if (amt <= 0) throw fail('Payment amount must be greater than zero.', 400);
 
@@ -119,10 +104,66 @@ export async function recordPayment({
     if (!check.rows[0].valid)
       throw fail('Payment amount cannot exceed the outstanding balance.', 400);
 
+    // Prevent duplicate / over-submitted pending verification payments on the same invoice
+    const pendingAgg = await c.query(
+      `SELECT COALESCE(SUM(amount), 0) AS pending_amount
+       FROM payments
+       WHERE invoice_id = $1
+         AND verification_status = 'pending_verification'
+         AND COALESCE(is_reversed, FALSE) = FALSE`,
+      [invoice_id]
+    );
+    const pendingAmount = roundMoney(pendingAgg.rows[0].pending_amount);
+    const remainingCollectible = Math.max(
+      0,
+      roundMoney(Number(invoice.balance_amount) - pendingAmount)
+    );
+    if (remainingCollectible <= 0) {
+      throw fail(
+        'A payment covering the full balance of this invoice is already pending Admin verification.',
+        409
+      );
+    }
+    if (amt > remainingCollectible) {
+      throw fail(
+        `Payment amount cannot exceed the remaining collectible balance (Rs. ${remainingCollectible.toFixed(2)} after Rs. ${pendingAmount.toFixed(2)} pending verification).`,
+        400
+      );
+    }
+
+    // Ensure payment date is on or after the booking/rental requested date
+    const reqDateRes = await c.query(
+      `SELECT TO_CHAR(COALESCE(b.requested_date, tr.checkout_date::date), 'YYYY-MM-DD') AS requested_date
+       FROM invoices i
+       LEFT JOIN bookings b ON b.id = i.booking_id
+       LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id
+       WHERE i.id = $1`,
+      [invoice_id]
+    );
+    const minPaymentDate = reqDateRes.rows[0]?.requested_date || null;
+    if (minPaymentDate) {
+      const todayIST = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      const payDateStr = payment_date ? String(payment_date).slice(0, 10) : todayIST;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(payDateStr)) {
+        throw fail('Enter a valid payment date (YYYY-MM-DD).', 400);
+      }
+      if (payDateStr < minPaymentDate) {
+        throw fail(
+          `Payment date (${payDateStr}) must be on or after the requested date (${minPaymentDate}).`,
+          400
+        );
+      }
+    }
+
     // Cash recorded directly by admin/manager is verified on receipt.
-    // UPI payments AND all operator/farmer submissions remain pending_verification!
-    const verificationStatus =
-      force_pending || method === 'upi' ? 'pending_verification' : 'verified';
+    // Operator/farmer submissions remain pending_verification!
+    const method = 'cash';
+    const verificationStatus = force_pending ? 'pending_verification' : 'verified';
     const resolvedDate = payment_date || new Date().toISOString();
 
     const p = (
@@ -264,6 +305,14 @@ export async function listPayments(filters = {}) {
             u.name AS farmer_name,
             u.phone AS farmer_phone,
             COALESCE(be.name, tre.name) AS equipment_name,
+            COALESCE(b.equipment_type, tre.equipment_type) AS equipment_type,
+            b.area_acres AS planned_area_acres,
+            w.actual_area_acres,
+            w.actual_hours,
+            ili.quantity AS charged_quantity,
+            ili.unit AS charged_unit,
+            ili.unit_rate AS charged_unit_rate,
+            ili.amount AS charged_subtotal,
             COALESCE(bv.name, fv.name) AS village_name,
             COALESCE(bv.id, fv.id) AS village_id,
             rec.name AS recorded_by_name,
@@ -274,6 +323,14 @@ export async function listPayments(filters = {}) {
      FROM payments p
      JOIN invoices i ON i.id = p.invoice_id
      LEFT JOIN bookings b ON b.id = i.booking_id
+     LEFT JOIN work_logs w ON w.booking_id = b.id
+     LEFT JOIN LATERAL (
+       SELECT quantity, unit, unit_rate, amount
+       FROM invoice_line_items
+       WHERE invoice_id = i.id AND unit IN ('acre', 'hour', 'day')
+       ORDER BY id ASC
+       LIMIT 1
+     ) ili ON TRUE
      LEFT JOIN booking_assignments ba ON ba.booking_id = b.id AND ba.status <> 'cancelled'
      LEFT JOIN equipment be ON be.id = ba.equipment_id
      LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id
@@ -327,6 +384,14 @@ export async function getPaymentById(id) {
             u.name AS farmer_name,
             u.phone AS farmer_phone,
             COALESCE(be.name, tre.name) AS equipment_name,
+            COALESCE(b.equipment_type, tre.equipment_type) AS equipment_type,
+            b.area_acres AS planned_area_acres,
+            w.actual_area_acres,
+            w.actual_hours,
+            ili.quantity AS charged_quantity,
+            ili.unit AS charged_unit,
+            ili.unit_rate AS charged_unit_rate,
+            ili.amount AS charged_subtotal,
             COALESCE(bv.name, fv.name) AS village_name,
             rec.name AS recorded_by_name,
             ver.name AS verified_by_name,
@@ -336,6 +401,14 @@ export async function getPaymentById(id) {
      FROM payments p
      JOIN invoices i ON i.id = p.invoice_id
      LEFT JOIN bookings b ON b.id = i.booking_id
+     LEFT JOIN work_logs w ON w.booking_id = b.id
+     LEFT JOIN LATERAL (
+       SELECT quantity, unit, unit_rate, amount
+       FROM invoice_line_items
+       WHERE invoice_id = i.id AND unit IN ('acre', 'hour', 'day')
+       ORDER BY id ASC
+       LIMIT 1
+     ) ili ON TRUE
      LEFT JOIN booking_assignments ba ON ba.booking_id = b.id AND ba.status <> 'cancelled'
      LEFT JOIN equipment be ON be.id = ba.equipment_id
      LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id

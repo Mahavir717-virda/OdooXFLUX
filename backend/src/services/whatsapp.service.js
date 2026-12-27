@@ -122,7 +122,7 @@ export async function sendTextViaOpenWA({
   }
 
   const url = `${openwaBaseUrl}/api/messages/sendText`;
-  console.log(`[WhatsApp][OpenWA] Sending to ${toDigits}@c.us via ${url} (${String(text || '').length} chars)`);
+  console.log(`[WhatsApp][OpenWA] Sending to ${toDigits}@c.us via ${url}\n  Message: ${String(text || '')}`);
   try {
     const res = await fetchImpl(url, {
       method: 'POST',
@@ -151,10 +151,14 @@ export async function sendTextViaOpenWA({
 
     const errorCode = String(body?.error?.code ?? res.status ?? 'OPENWA_ERROR');
     const errorMessage =
+      (typeof body?.error === 'string' && body.error) ||
       body?.error?.message ||
+      body?.details ||
       body?.message ||
       `OpenWA responded with HTTP ${res.status}.`;
-    const isPermanent = res.status >= 400 && res.status < 500 && res.status !== 429;
+    const maybeAlreadySent = /may have been sent|could not confirm/i.test(errorMessage);
+    const isPermanent =
+      maybeAlreadySent || (res.status >= 400 && res.status < 500 && res.status !== 429);
     return { ok: false, errorCode, errorMessage, isPermanent, httpStatus: res.status };
   } catch (err) {
     const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
@@ -496,7 +500,9 @@ export async function notifyFarmerEvent({
       return { ok: true, notification: updated };
     }
 
-    console.error(`[WhatsApp] FAILED notif #${row.id} to ${phoneCheck.phone}: code=${result.errorCode} message="${result.errorMessage}" permanent=${Boolean(result.isPermanent)} attempts=${result.attempts}`);
+    console.error(
+      `[WhatsApp] NOT SENT notif #${row.id} (event="${eventType}", booking=${bookingId ?? '-'}, to=${phoneCheck.phone}): code=${result.errorCode} reason="${result.errorMessage}" permanent=${Boolean(result.isPermanent)} attempts=${result.attempts}\n  Message: ${rendered.text}`
+    );
     const failed = (
       await pool.query(
         `UPDATE notifications

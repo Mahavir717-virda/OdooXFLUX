@@ -42,7 +42,7 @@ const FEATURES = [
   {
     title: 'Transparent Billing',
     description:
-      'Generate clear invoices from verified job records with cash and UPI payment tracking.',
+      'Generate clear invoices from verified job records with cash payment tracking.',
     icon: BadgeIndianRupee,
   },
   {
@@ -223,7 +223,7 @@ export default function LandingPage() {
               </div>
               <div className="about-highlight">
                 <strong>Clear Accounts</strong>
-                <span>Invoices, cash/UPI collections, wages, and subsidy tracking.</span>
+                <span>Invoices, cash collections, wages, and subsidy tracking.</span>
               </div>
             </div>
           </div>

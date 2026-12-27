@@ -14,11 +14,14 @@ import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DashboardCard from '../components/DashboardCard';
 import FleetAvailabilityBoard from '../components/FleetAvailabilityBoard';
+import FleetFinancialPerformance from '../components/FleetFinancialPerformance';
+import FleetOpsAnalytics from '../components/FleetOpsAnalytics';
+import FleetOperationsOverview from '../components/FleetOperationsOverview';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Loading from '../components/Loading';
 import StatusBadge from '../components/StatusBadge';
-import { EmptyState, ErrorBanner, SuccessBanner } from '../components/StateMessage';
+import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import VoiceBookingsSection from '../components/VoiceBookingsSection';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
@@ -28,41 +31,6 @@ function money(val) {
   if (val === undefined || val === null || val === '') return '—';
   const num = Number(val);
   return Number.isNaN(num) ? '—' : `₹${num.toFixed(2)}`;
-}
-
-function BarChartList({ items = [], valueKey = 'value', labelKey = 'label', format = money, color = '' }) {
-  if (!items.length) {
-    return (
-      <EmptyState
-        title="No data available"
-        description="Values will render once the backend returns report records."
-      />
-    );
-  }
-  const max = Math.max(...items.map((item) => Number(item[valueKey] ?? 0)), 1);
-
-  return (
-    <div className="bar-chart">
-      {items.map((item, idx) => {
-        const raw = Number(item[valueKey] ?? 0);
-        const pct = Math.max(0, Math.min(100, (raw / max) * 100));
-        return (
-          <div key={item.id ?? item[labelKey] ?? idx} className="bar-row">
-            <div className="bar-meta">
-              <span className="bar-label">{item[labelKey] || '—'}</span>
-              <span className="bar-value">{format(raw)}</span>
-            </div>
-            <div className="bar-track">
-              <div
-                className={`bar-fill ${color}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 function NonFinancialHome({ role, name }) {
@@ -226,26 +194,6 @@ export default function Dashboard() {
     equipment_name: item.equipment_name || item.name,
     cost: Number(item.running_cost ?? item.cost ?? 0),
   }));
-  const rawUtil = Array.isArray(data?.machine_utilization)
-    ? data.machine_utilization
-    : Array.isArray(data?.equipment_utilization)
-    ? data.equipment_utilization
-    : [];
-  const utilization = rawUtil.map((item) => {
-    const completed = Number(item.completed_hours ?? 0);
-    const scheduled = Number(item.scheduled_hours ?? 0);
-    const pct =
-      item.utilization_percent !== undefined
-        ? Number(item.utilization_percent)
-        : scheduled > 0
-        ? Math.round((completed / scheduled) * 100)
-        : 0;
-    return {
-      ...item,
-      equipment_name: item.equipment_name || item.name,
-      utilization_percent: pct,
-    };
-  });
   const villageDues = (
     Array.isArray(data?.village_outstanding_dues) ? data.village_outstanding_dues : []
   ).map((item) => ({
@@ -260,10 +208,7 @@ export default function Dashboard() {
     : Array.isArray(data?.cash_vs_upi)
     ? data.cash_vs_upi
     : data?.collections
-    ? [
-        { label: 'Cash', value: Number(data.collections.cash ?? 0) },
-        { label: 'UPI', value: Number(data.collections.upi ?? 0) },
-      ]
+    ? [{ label: 'Cash', value: Number(data.collections.cash ?? 0) }]
     : [];
   const fuelTotal = Array.isArray(data?.fuel_expenses_by_machine)
     ? data.fuel_expenses_by_machine.reduce((s, r) => s + Number(r.fuel_expense ?? 0), 0)
@@ -420,145 +365,50 @@ export default function Dashboard() {
             operatorPool={operatorPool}
           />
 
-          <div className="grid-2">
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Income by Machine</h3>
-              </div>
-              <div className="card-body">
-                <BarChartList
-                  items={incomeByMachine}
-                  labelKey="equipment_name"
-                  valueKey="income"
-                />
-              </div>
-            </section>
+          <FleetFinancialPerformance
+            incomeByMachine={incomeByMachine}
+            runningCostByMachine={runningCostByMachine}
+            periodLabel={
+              data?.period?.from_date && data?.period?.to_date
+                ? `${data.period.from_date} to ${data.period.to_date}`
+                : season || ''
+            }
+          />
 
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Running Cost by Machine</h3>
-              </div>
-              <div className="card-body">
-                <BarChartList
-                  items={runningCostByMachine}
-                  labelKey="equipment_name"
-                  valueKey="cost"
-                  color="danger"
-                />
-              </div>
-            </section>
+          <FleetOpsAnalytics
+            utilization={
+              Array.isArray(data?.machine_utilization)
+                ? data.machine_utilization
+                : Array.isArray(data?.equipment_utilization)
+                ? data.equipment_utilization
+                : []
+            }
+            collections={
+              Array.isArray(data?.cash_vs_upi_collections)
+                ? data.cash_vs_upi_collections
+                : collections
+            }
+            periodLabel={
+              data?.period?.from_date && data?.period?.to_date
+                ? `${data.period.from_date} to ${data.period.to_date}`
+                : season || ''
+            }
+          />
 
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Equipment Utilization</h3>
-              </div>
-              <div className="card-body">
-                <BarChartList
-                  items={utilization}
-                  labelKey="equipment_name"
-                  valueKey="utilization_percent"
-                  format={(v) => `${v}%`}
-                  color="info"
-                />
-              </div>
-            </section>
-
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Cash vs UPI Collections</h3>
-              </div>
-              <div className="card-body">
-                <BarChartList
-                  items={collections}
-                  labelKey="label"
-                  valueKey="value"
-                  color="info"
-                />
-              </div>
-            </section>
-          </div>
-
-          <div className="grid-2">
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Village-wise Outstanding Dues</h3>
-              </div>
-              <DataTable
-                columns={[
-                  { key: 'village_name', label: 'Village' },
-                  {
-                    key: 'outstanding_amount',
-                    label: 'Outstanding Dues',
-                    render: (row) => money(row.outstanding_amount),
-                  },
-                ]}
-                rows={villageDues}
-                emptyTitle="No village dues data"
-              />
-            </section>
-
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Expense Breakdown</h3>
-              </div>
-              <div className="card-body">
-                <div className="legend-list">
-                  <div className="legend-item">
-                    <span>Fuel Expenses</span>
-                    <strong>{money(expenses.fuel_expenses)}</strong>
-                  </div>
-                  <div className="legend-item">
-                    <span>Maintenance Expenses</span>
-                    <strong>{money(expenses.maintenance_expenses)}</strong>
-                  </div>
-                  <div className="legend-item">
-                    <span>Operator Wages</span>
-                    <strong>{money(expenses.operator_wages)}</strong>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <div className="grid-2">
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Machine Idle Time</h3>
-              </div>
-              <DataTable
-                columns={[
-                  { key: 'name', label: 'Machine' },
-                  {
-                    key: 'idle_hours_available',
-                    label: 'Idle Hours',
-                    render: (r) => `${Number(r.idle_hours_available ?? 0).toFixed(1)} hrs`,
-                  },
-                ]}
-                rows={idleMachines}
-                emptyTitle="No idle machine data"
-              />
-            </section>
-
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Upcoming Maintenance</h3>
-              </div>
-              <DataTable
-                columns={[
-                  { key: 'equipment_name', label: 'Machine' },
-                  { key: 'meter_reading', label: 'Current Hrs' },
-                  { key: 'next_service_hours', label: 'Next Service Hrs' },
-                  {
-                    key: 'hours_until_service',
-                    label: 'Due In',
-                    render: (r) => `${Number(r.hours_until_service ?? 0).toFixed(1)} hrs`,
-                  },
-                ]}
-                rows={upcomingMaint}
-                emptyTitle="No upcoming maintenance scheduled"
-              />
-            </section>
-          </div>
+          <FleetOperationsOverview
+            villageDues={villageDues}
+            totalOutstanding={summary.outstanding_dues}
+            fuelRows={data?.fuel_expenses_by_machine}
+            maintRows={data?.maintenance_expenses_by_machine}
+            wageRows={data?.operator_wages}
+            idleRows={idleMachines}
+            upcomingMaintenance={upcomingMaint}
+            periodLabel={
+              data?.period?.from_date && data?.period?.to_date
+                ? `${data.period.from_date} to ${data.period.to_date}`
+                : season || ''
+            }
+          />
 
           <section className="card">
             <div className="card-header">

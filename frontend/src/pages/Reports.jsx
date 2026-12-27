@@ -495,7 +495,7 @@ export default function Reports() {
                 {/* 4. Revenue Summary Strip */}
                 <div className="stats-grid kpis-gradient" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
                   <DashboardCard title="Total Invoiced" value={money(s.total_revenue)} helper="Excludes cancelled" icon={IndianRupee} />
-                  <DashboardCard title="Collected" value={money(s.total_collected)} helper="Verified Cash + UPI" icon={CheckCircle2} />
+                  <DashboardCard title="Collected" value={money(s.total_collected)} helper="Verified Cash" icon={CheckCircle2} />
                   <DashboardCard title="Outstanding" value={money(s.outstanding_dues)} helper="Pending receivables" icon={CreditCard} />
                   <DashboardCard title="Invoice Count" value={s.invoice_count ?? 0} helper="Active invoices" icon={BarChart3} />
                   <DashboardCard title="Avg Invoice Value" value={money(s.avg_invoice_value)} helper="Per invoice" icon={TrendingUp} />
@@ -578,7 +578,7 @@ export default function Reports() {
                     <div>
                       <h3 className="card-title">Revenue Details Table</h3>
                       <p className="card-subtitle">
-                        Excludes cancelled invoices and pending/unverified UPI payments
+                        Excludes cancelled invoices and unverified payments
                       </p>
                     </div>
                   </div>
@@ -1641,7 +1641,6 @@ export default function Reports() {
               as="select"
               options={[
                 { value: 'cash', label: 'Cash' },
-                { value: 'upi', label: 'UPI' },
                 { value: 'bank_transfer', label: 'Bank Transfer' },
               ]}
               value={expForm.payment_method || 'cash'}

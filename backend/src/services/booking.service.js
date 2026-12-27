@@ -446,7 +446,7 @@ export async function cancelBooking(id) {
       throw error;
     }
     const released = await client.query(
-      "UPDATE booking_assignments SET status = 'cancelled' WHERE booking_id = $1 AND status IN ('assigned', 'en_route', 'in_progress') RETURNING equipment_id",
+      "UPDATE booking_assignments SET status = 'cancelled' WHERE booking_id = $1 AND status IN ('assigned', 'en_route', 'in_progress') RETURNING equipment_id, operator_id",
       [id]
     );
     for (const row of released.rows) {
@@ -462,6 +462,20 @@ export async function cancelBooking(id) {
            )`,
         [row.equipment_id]
       );
+      if (row.operator_id) {
+        await client.query(
+          `UPDATE operators
+           SET status = 'available'
+           WHERE id = $1
+             AND status = 'assigned'
+             AND NOT EXISTS (
+               SELECT 1 FROM booking_assignments
+               WHERE operator_id = $1
+                 AND status IN ('assigned', 'en_route', 'in_progress')
+             )`,
+          [row.operator_id]
+        );
+      }
     }
     const result = await client.query(
       "UPDATE bookings SET status = 'cancelled' WHERE id = $1 RETURNING *",

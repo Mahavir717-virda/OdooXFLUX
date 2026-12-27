@@ -7,7 +7,7 @@ const err = (message, statusCode = 409) =>
 
 async function operatorAssignment(client, bookingId, userId, lock = false) {
   const r = await client.query(
-    `SELECT ba.*, b.status AS booking_status, e.id AS equipment_id
+    `SELECT ba.*, b.status AS booking_status, b.area_acres AS booked_area_acres, e.id AS equipment_id
      FROM booking_assignments ba
      JOIN bookings b ON b.id = ba.booking_id
      JOIN operators o ON o.id = ba.operator_id
@@ -54,6 +54,20 @@ export async function listWorkLogs(user) {
            i.paid_amount AS invoice_paid,
            i.balance_amount AS invoice_balance,
            i.status AS invoice_status,
+           COALESCE((
+             SELECT SUM(p.amount)
+             FROM payments p
+             WHERE p.invoice_id = i.id
+               AND p.verification_status = 'pending_verification'
+               AND COALESCE(p.is_reversed, FALSE) = FALSE
+           ), 0) AS invoice_pending_amount,
+           EXISTS (
+             SELECT 1
+             FROM payments p
+             WHERE p.invoice_id = i.id
+               AND p.verification_status = 'pending_verification'
+               AND COALESCE(p.is_reversed, FALSE) = FALSE
+           ) AS has_pending_payment,
            CASE
              WHEN w.completed_at IS NOT NULL THEN 'completed'
              WHEN w.id IS NOT NULL THEN 'in_progress'
@@ -125,11 +139,25 @@ export async function assignedBookings(userId) {
 }
 
 export async function startWork(bookingId, userId, start_meter) {
+  const numericStart = Number(start_meter);
+  if (!Number.isFinite(numericStart) || numericStart < 0) {
+    throw err('Starting engine meter reading must be a valid non-negative number.', 400);
+  }
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
     const a = await operatorAssignment(c, bookingId, userId, true);
     if (!a) throw err('You are not assigned to an active booking.', 403);
+    const eqRow = (
+      await c.query('SELECT meter_reading FROM equipment WHERE id = $1', [a.equipment_id])
+    ).rows[0];
+    const currentMeter = Number(eqRow?.meter_reading ?? 0);
+    if (numericStart < currentMeter) {
+      throw err(
+        `Starting engine meter reading (${numericStart} hrs) cannot be less than the machine's current meter reading (${currentMeter} hrs).`,
+        400
+      );
+    }
     const prior = await c.query(
       'SELECT id FROM work_logs WHERE booking_id=$1 FOR UPDATE',
       [bookingId]
@@ -137,7 +165,7 @@ export async function startWork(bookingId, userId, start_meter) {
     if (prior.rows.length) throw err('A work log already exists for this booking.');
     const w = await c.query(
       'INSERT INTO work_logs (booking_id,start_meter) VALUES ($1,$2) RETURNING *',
-      [bookingId, start_meter]
+      [bookingId, numericStart]
     );
     await c.query(
       "UPDATE booking_assignments SET status='in_progress' WHERE id=$1",
@@ -182,7 +210,29 @@ export async function updateWork(bookingId, userId, fields) {
     const start = fields.start_meter ?? old.rows[0].start_meter;
     const end = fields.end_meter ?? old.rows[0].end_meter;
     if (end != null && start != null && Number(end) < Number(start))
-      throw err('end_meter cannot be less than start_meter.', 400);
+      throw err(
+        `Ending engine meter reading (${end} hrs) cannot be less than starting reading (${start} hrs).`,
+        400
+      );
+    const computedHours =
+      end != null && start != null
+        ? Number((Number(end) - Number(start)).toFixed(2))
+        : null;
+    const resolvedHours =
+      computedHours !== null
+        ? computedHours
+        : fields.actual_hours ?? null;
+    const area = fields.actual_area_acres ?? old.rows[0].actual_area_acres;
+    if (
+      area != null &&
+      a.booked_area_acres != null &&
+      Number(area) > Number(a.booked_area_acres)
+    ) {
+      throw err(
+        `Completed area (${area} acres) cannot exceed the farmer's land area (${a.booked_area_acres} acres).`,
+        400
+      );
+    }
     const r = await c.query(
       `UPDATE work_logs
        SET start_meter = COALESCE($1, start_meter),
@@ -195,7 +245,7 @@ export async function updateWork(bookingId, userId, fields) {
       [
         fields.start_meter ?? null,
         fields.end_meter ?? null,
-        fields.actual_hours ?? null,
+        resolvedHours,
         fields.actual_area_acres ?? null,
         fields.photo_url ?? null,
         bookingId,
@@ -222,7 +272,32 @@ export async function completeWork(bookingId, userId) {
       [bookingId]
     );
     if (!w.rows[0] || w.rows[0].end_meter == null)
-      throw err('An ending meter reading is required before completion.', 400);
+      throw err('An ending engine meter reading is required before completion.', 400);
+    if (
+      w.rows[0].start_meter != null &&
+      Number(w.rows[0].end_meter) < Number(w.rows[0].start_meter)
+    ) {
+      throw err(
+        `Ending engine meter reading (${w.rows[0].end_meter} hrs) cannot be less than starting reading (${w.rows[0].start_meter} hrs).`,
+        400
+      );
+    }
+    if (w.rows[0].actual_hours == null || Number(w.rows[0].actual_hours) <= 0) {
+      throw err(
+        'Actual working hours must be greater than 0. Ending meter reading must be greater than starting reading.',
+        400
+      );
+    }
+    if (
+      w.rows[0].actual_area_acres != null &&
+      a.booked_area_acres != null &&
+      Number(w.rows[0].actual_area_acres) > Number(a.booked_area_acres)
+    ) {
+      throw err(
+        `Completed area (${w.rows[0].actual_area_acres} acres) cannot exceed the farmer's land area (${a.booked_area_acres} acres).`,
+        400
+      );
+    }
     await c.query(
       'UPDATE work_logs SET completed_at=CURRENT_TIMESTAMP WHERE booking_id=$1',
       [bookingId]
@@ -250,6 +325,20 @@ export async function completeWork(bookingId, userId) {
        WHERE id = $2`,
       [w.rows[0].end_meter, a.equipment_id]
     );
+    if (a.operator_id) {
+      await c.query(
+        `UPDATE operators
+         SET status = 'available'
+         WHERE id = $1
+           AND status = 'assigned'
+           AND NOT EXISTS (
+             SELECT 1 FROM booking_assignments
+             WHERE operator_id = $1
+               AND status IN ('assigned', 'en_route', 'in_progress')
+           )`,
+        [a.operator_id]
+      );
+    }
 
     // Automatically create a straw reaper follow-up booking only if the fleet has a straw reaper.
     let followUpBooking = null;

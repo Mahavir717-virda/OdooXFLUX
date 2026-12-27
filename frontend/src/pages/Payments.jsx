@@ -213,6 +213,11 @@ export default function Payments() {
     [openInvoices, form.invoice_id]
   );
 
+  const minPaymentDate = useMemo(() => {
+    const raw = selectedFormInvoice?.requested_date;
+    return raw ? String(raw).slice(0, 10) : '';
+  }, [selectedFormInvoice]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
@@ -229,9 +234,10 @@ export default function Payments() {
     } else if (selectedFormInvoice && amt > maxBalance) {
       errors.amount = `Amount cannot exceed remaining balance (${money(maxBalance)}).`;
     }
-    if (!form.payment_date) errors.payment_date = 'Select payment date.';
-    if (form.payment_method === 'upi' && !form.transaction_reference.trim()) {
-      errors.transaction_reference = 'UPI UTR / transaction reference is required.';
+    if (!form.payment_date) {
+      errors.payment_date = 'Select payment date.';
+    } else if (minPaymentDate && form.payment_date < minPaymentDate) {
+      errors.payment_date = `Payment date must be on or after the requested date (${minPaymentDate}).`;
     }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -244,17 +250,13 @@ export default function Payments() {
       await paymentsApi.create({
         invoice_id: form.invoice_id,
         amount: amt,
-        payment_method: form.payment_method,
+        payment_method: 'cash',
         transaction_reference: form.transaction_reference.trim() || undefined,
         payment_date: form.payment_date,
         notes: form.notes.trim() || undefined,
         idempotency_key: idempotencyKey,
       });
-      setSuccess(
-        form.payment_method === 'upi'
-          ? 'UPI payment recorded as Pending Verification. Invoice balance updated.'
-          : 'Cash payment recorded and invoice balance updated.'
-      );
+      setSuccess('Cash payment recorded and invoice balance updated.');
       setFormOpen(false);
       await loadData();
     } catch (err) {
@@ -274,7 +276,7 @@ export default function Payments() {
     setSuccess('');
     try {
       const updated = await paymentsApi.verify(getId(row));
-      setSuccess(`UPI payment ${row.receipt_number || `#${getId(row)}`} verified.`);
+      setSuccess(`Payment ${row.receipt_number || `#${getId(row)}`} verified.`);
       if (selectedPayment && getId(selectedPayment) === getId(row)) {
         setSelectedPayment(updated);
       }
@@ -369,7 +371,7 @@ export default function Payments() {
   const handleCopyReminder = async (row) => {
     const farmer = row.farmer_name || row.name || 'Farmer';
     const amount = money(row.outstanding_amount ?? row.total_due);
-    const msg = `Namaste ${farmer}, gentle reminder from Dharti Agri Rentals: your pending balance is ${amount}. Please pay via Cash or UPI. Thank you!`;
+    const msg = `Namaste ${farmer}, gentle reminder from Dharti Agri Rentals: your pending balance is ${amount}. Please pay via Cash. Thank you!`;
     try {
       await navigator.clipboard.writeText(msg);
       const matchingInv = openInvoices.find(
@@ -515,6 +517,38 @@ export default function Payments() {
       render: (row) => row.invoice_number || `INV-${row.invoice_id}`,
     },
     {
+      key: 'work_acres',
+      label: 'Work (Acres)',
+      render: (row) => {
+        const done =
+          row.actual_area_acres !== null && row.actual_area_acres !== undefined
+            ? Number(row.actual_area_acres)
+            : row.charged_unit === 'acre' &&
+              row.charged_quantity !== null &&
+              row.charged_quantity !== undefined
+            ? Number(row.charged_quantity)
+            : null;
+        const planned =
+          row.planned_area_acres !== null && row.planned_area_acres !== undefined
+            ? Number(row.planned_area_acres)
+            : null;
+        if (done !== null) {
+          return (
+            <span>
+              <b>{done.toFixed(2)} ac</b>
+              {planned !== null && Math.abs(planned - done) > 0.005 ? (
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+                  of {planned.toFixed(2)} ac booked
+                </span>
+              ) : null}
+            </span>
+          );
+        }
+        if (planned !== null) return `${planned.toFixed(2)} ac`;
+        return '—';
+      },
+    },
+    {
       key: 'payment_date',
       label: 'Date',
       render: (row) => formatDate(row.payment_date),
@@ -655,7 +689,7 @@ export default function Payments() {
     <div className="page">
       <PageHeader
         title="Payments"
-        description="Record Cash & UPI collections, verify UTR references, issue receipts, and track outstanding dues."
+        description="Record Cash collections, verify submissions, issue receipts, and track outstanding dues."
         actions={
           <>
             <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
@@ -667,7 +701,12 @@ export default function Payments() {
               onClick={() => {
                 setForm({
                   ...EMPTY_FORM,
-                  payment_date: new Date().toISOString().slice(0, 10),
+                  payment_date: new Intl.DateTimeFormat('en-CA', {
+                    timeZone: 'Asia/Kolkata',
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                  }).format(new Date()),
                 });
                 setFieldErrors({});
                 setFormError('');
@@ -712,7 +751,6 @@ export default function Payments() {
                 placeholder="All Methods"
                 options={[
                   { value: 'cash', label: 'Cash' },
-                  { value: 'upi', label: 'UPI' },
                 ]}
                 value={methodFilter}
                 onChange={(e) => setMethodFilter(e.target.value)}
@@ -723,7 +761,7 @@ export default function Payments() {
                 placeholder="All Statuses"
                 options={[
                   { value: 'verified', label: 'Verified' },
-                  { value: 'pending_verification', label: 'Pending UPI' },
+                  { value: 'pending_verification', label: 'Pending Verification' },
                   { value: 'reversed', label: 'Reversed' },
                 ]}
                 value={statusFilter}
@@ -757,7 +795,7 @@ export default function Payments() {
             loading={loading}
             emptyIcon={CreditCard}
             emptyTitle="No payment records"
-            emptyDescription="Record cash or UPI payments to see transaction history here."
+            emptyDescription="Record cash payments to see transaction history here."
           />
         </section>
       )}
@@ -798,7 +836,7 @@ export default function Payments() {
       <Modal
         isOpen={formOpen}
         title="Record Payment"
-        subtitle="Select farmer, choose open invoice, and confirm Cash or UPI payment."
+        subtitle="Select farmer, choose open invoice, and confirm Cash payment."
         onClose={() => !submitting && setFormOpen(false)}
         footer={
           <>
@@ -847,7 +885,17 @@ export default function Payments() {
                 const bal = inv
                   ? Number(inv.balance_amount ?? Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0))
                   : '';
-                setForm((p) => ({ ...p, invoice_id: e.target.value, amount: bal ? String(bal) : '' }));
+                const reqDate = inv?.requested_date ? String(inv.requested_date).slice(0, 10) : '';
+                setForm((p) => ({
+                  ...p,
+                  invoice_id: e.target.value,
+                  amount: bal ? String(bal) : '',
+                  payment_date:
+                    reqDate && (!p.payment_date || p.payment_date < reqDate)
+                      ? reqDate
+                      : p.payment_date,
+                }));
+                setFieldErrors((p) => ({ ...p, invoice_id: '', payment_date: '' }));
               }}
               error={fieldErrors.invoice_id}
               fullWidth
@@ -860,6 +908,31 @@ export default function Payments() {
                   <span>Invoice Total</span>
                   <b>{money(selectedFormInvoice.total_amount)}</b>
                 </div>
+                {(() => {
+                  const done =
+                    selectedFormInvoice.actual_area_acres !== null &&
+                    selectedFormInvoice.actual_area_acres !== undefined
+                      ? Number(selectedFormInvoice.actual_area_acres)
+                      : null;
+                  const planned =
+                    selectedFormInvoice.planned_area_acres !== null &&
+                    selectedFormInvoice.planned_area_acres !== undefined
+                      ? Number(selectedFormInvoice.planned_area_acres)
+                      : null;
+                  if (done === null && planned === null) return null;
+                  return (
+                    <div className="inv-metric">
+                      <span>Work Done (Acres)</span>
+                      <b>
+                        {done !== null
+                          ? planned !== null && Math.abs(planned - done) > 0.005
+                            ? `${done.toFixed(2)} / ${planned.toFixed(2)} ac`
+                            : `${done.toFixed(2)} ac`
+                          : `${planned.toFixed(2)} ac`}
+                      </b>
+                    </div>
+                  );
+                })()}
                 <div className="inv-metric">
                   <span>Previously Paid</span>
                   <b>{money(selectedFormInvoice.paid_amount ?? 0)}</b>
@@ -878,16 +951,11 @@ export default function Payments() {
             )}
 
             <InputField
-              label="Payment Method *"
+              label="Payment Method"
               name="payment_method"
-              as="select"
-              options={[
-                { value: 'cash', label: 'Cash (Verified on receipt)' },
-                { value: 'upi', label: 'UPI (Pending manual verification)' },
-              ]}
-              value={form.payment_method}
-              onChange={(e) => setForm((p) => ({ ...p, payment_method: e.target.value }))}
-              disabled={submitting}
+              value="Cash (Verified on receipt)"
+              readOnly
+              disabled
             />
             <InputField
               label="Payment Amount (₹) *"
@@ -901,20 +969,29 @@ export default function Payments() {
               disabled={submitting}
             />
             <InputField
-              label={form.payment_method === 'upi' ? 'UPI Reference / UTR *' : 'Reference Note (Optional)'}
+              label="Reference Note (Optional)"
               name="transaction_reference"
               value={form.transaction_reference}
               onChange={(e) => setForm((p) => ({ ...p, transaction_reference: e.target.value }))}
               error={fieldErrors.transaction_reference}
-              placeholder={form.payment_method === 'upi' ? 'e.g. 436123456789' : 'Optional receipt note'}
+              placeholder="Optional receipt note"
               disabled={submitting}
             />
             <InputField
               label="Payment Date *"
               name="payment_date"
               type="date"
+              min={minPaymentDate || undefined}
               value={form.payment_date}
-              onChange={(e) => setForm((p) => ({ ...p, payment_date: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, payment_date: e.target.value }));
+                setFieldErrors((p) => ({ ...p, payment_date: '' }));
+              }}
+              helperText={
+                minPaymentDate
+                  ? `Must be on or after requested date (${minPaymentDate}).`
+                  : undefined
+              }
               error={fieldErrors.payment_date}
               disabled={submitting}
             />
@@ -1013,7 +1090,7 @@ export default function Payments() {
                       status={
                         String(selectedPayment.verification_status).toLowerCase() ===
                         'pending_verification'
-                          ? 'Pending UPI'
+                          ? 'Pending Verification'
                           : String(selectedPayment.verification_status || 'verified')
                       }
                     />
@@ -1062,6 +1139,91 @@ export default function Payments() {
                     <span>Equipment</span>
                     <b>{selectedPayment.equipment_name || '—'}</b>
                   </div>
+                  {(() => {
+                    const unit = String(selectedPayment.charged_unit || '').toLowerCase();
+                    const qty =
+                      selectedPayment.charged_quantity !== null &&
+                      selectedPayment.charged_quantity !== undefined
+                        ? Number(selectedPayment.charged_quantity)
+                        : null;
+                    const rate =
+                      selectedPayment.charged_unit_rate !== null &&
+                      selectedPayment.charged_unit_rate !== undefined
+                        ? Number(selectedPayment.charged_unit_rate)
+                        : null;
+                    const planned =
+                      selectedPayment.planned_area_acres !== null &&
+                      selectedPayment.planned_area_acres !== undefined
+                        ? Number(selectedPayment.planned_area_acres)
+                        : null;
+                    const area =
+                      selectedPayment.actual_area_acres ?? selectedPayment.planned_area_acres ?? null;
+                    const subtotal =
+                      selectedPayment.charged_subtotal !== null &&
+                      selectedPayment.charged_subtotal !== undefined
+                        ? Number(selectedPayment.charged_subtotal)
+                        : qty !== null && rate !== null
+                        ? qty * rate
+                        : null;
+
+                    return (
+                      <>
+                        {unit === 'acre' && qty !== null ? (
+                          <div className="inv-kv">
+                            <span>Land Area Charged</span>
+                            <b>
+                              {qty.toFixed(2)} acres
+                              {planned !== null && Math.abs(planned - qty) > 0.005
+                                ? ` (of ${planned.toFixed(2)} booked)`
+                                : ''}
+                            </b>
+                          </div>
+                        ) : area !== null ? (
+                          <div className="inv-kv">
+                            <span>Land Area</span>
+                            <b>{Number(area).toFixed(2)} acres</b>
+                          </div>
+                        ) : null}
+                        {unit === 'hour' && qty !== null && (
+                          <div className="inv-kv">
+                            <span>Hours Charged</span>
+                            <b>{qty.toFixed(2)} hrs</b>
+                          </div>
+                        )}
+                        {unit === 'day' && qty !== null && (
+                          <div className="inv-kv">
+                            <span>Days Charged</span>
+                            <b>
+                              {qty} {qty === 1 ? 'day' : 'days'}
+                            </b>
+                          </div>
+                        )}
+                        {rate !== null && unit && (
+                          <div className="inv-kv">
+                            <span>Rate</span>
+                            <b>
+                              {money(rate)} / {unit}
+                            </b>
+                          </div>
+                        )}
+                        {qty !== null && rate !== null && unit && subtotal !== null && (
+                          <div className="inv-kv">
+                            <span>Calculation</span>
+                            <b>
+                              {qty.toFixed(2)} {unit} × {money(rate)} = {money(subtotal)}
+                            </b>
+                          </div>
+                        )}
+                        {selectedPayment.invoice_total !== null &&
+                          selectedPayment.invoice_total !== undefined && (
+                            <div className="inv-kv">
+                              <span>Invoice Total</span>
+                              <b>{money(selectedPayment.invoice_total)}</b>
+                            </div>
+                          )}
+                      </>
+                    );
+                  })()}
                   <div className="inv-kv">
                     <span>Method</span>
                     <b>{String(selectedPayment.payment_method || '').toUpperCase()}</b>

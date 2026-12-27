@@ -1,0 +1,374 @@
+/* Scoped styles for Admin Dashboard — Equipment Utilization & Cash vs UPI Collections */
+
+.foa-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  min-width: 0;
+}
+
+.foa-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, #e8e6df);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(28, 35, 29, 0.03);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.foa-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 20px 13px;
+  border-bottom: 1px solid var(--color-border, #e8e6df);
+  flex-wrap: wrap;
+}
+
+.foa-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--color-text, #1f2420);
+  letter-spacing: -0.01em;
+}
+
+.foa-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--color-text-secondary, #5c635b);
+}
+
+.foa-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.foa-kpi-val {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.15;
+  color: #1f4d35;
+}
+
+.foa-kpi-meta {
+  font-size: 11px;
+  color: var(--color-text-muted, #888f84);
+}
+
+.foa-body {
+  padding: 6px 20px 14px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.foa-body--collections {
+  padding: 18px 20px 16px;
+  gap: 16px;
+  justify-content: center;
+}
+
+/* Utilization category rows */
+.foa-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.foa-cat + .foa-cat {
+  border-top: 1px solid var(--color-border, #e8e6df);
+}
+
+.foa-cat-btn {
+  display: block;
+  width: 100%;
+  padding: 11px 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.foa-cat-btn:hover .foa-cat-name {
+  color: #1f4d35;
+}
+
+.foa-cat-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.foa-cat-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.foa-chevron {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-muted, #888f84);
+  flex-shrink: 0;
+}
+
+.foa-cat-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text, #1f2420);
+}
+
+.foa-cat-meta {
+  font-size: 11.5px;
+  color: var(--color-text-muted, #888f84);
+  white-space: nowrap;
+}
+
+.foa-cat-right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.foa-cat-hrs {
+  font-size: 11.5px;
+  color: var(--color-text-secondary, #5c635b);
+}
+
+.foa-cat-pct {
+  font-size: 13px;
+  font-weight: 650;
+  color: #1f4d35;
+  min-width: 40px;
+  text-align: right;
+}
+
+.foa-cat-pct--warn {
+  color: #8c3f31;
+}
+
+.foa-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 3px;
+  background: #efede6;
+  overflow: hidden;
+}
+
+.foa-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background-color: #4a7c59;
+  transition: width 0.2s ease;
+}
+
+.foa-bar-fill--warn {
+  background-color: #b55d4c;
+}
+
+/* Expanded machine detail rows */
+.foa-machines {
+  margin: 0 0 10px 20px;
+  padding: 5px 12px;
+  border-left: 2px solid var(--color-border, #e8e6df);
+  background: var(--color-surface-subtle, #f9f8f4);
+  border-radius: 0 6px 6px 0;
+}
+
+.foa-machine-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 12.5px;
+}
+
+.foa-machine-row + .foa-machine-row {
+  border-top: 1px dashed var(--color-border, #e8e6df);
+}
+
+.foa-machine-id {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.foa-machine-name {
+  font-weight: 500;
+  color: var(--color-text, #1f2420);
+}
+
+.foa-machine-code {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted, #888f84);
+  font-variant-numeric: tabular-nums;
+}
+
+.foa-machine-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.foa-machine-pct {
+  font-weight: 600;
+  color: var(--color-text, #1f2420);
+}
+
+.foa-machine-sub {
+  font-size: 11px;
+  color: var(--color-text-muted, #888f84);
+}
+
+/* Cash vs UPI segmented bar & legend */
+.foa-split-bar {
+  display: flex;
+  width: 100%;
+  height: 16px;
+  border-radius: 4px;
+  background: #efede6;
+  overflow: hidden;
+  gap: 2px;
+}
+
+.foa-split-seg {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.foa-split-seg--cash {
+  background-color: #1f4d35;
+}
+
+.foa-split-seg--upi {
+  background-color: #5b7382;
+}
+
+.foa-method-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.foa-method-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+}
+
+.foa-method-row + .foa-method-row {
+  border-top: 1px solid var(--color-border, #e8e6df);
+}
+
+.foa-method-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text, #1f2420);
+}
+
+.foa-method-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.foa-method-dot--cash {
+  background-color: #1f4d35;
+}
+
+.foa-method-dot--upi {
+  background-color: #5b7382;
+}
+
+.foa-method-right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.foa-method-amt {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--color-text, #1f2420);
+}
+
+.foa-method-pct {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text-secondary, #5c635b);
+  min-width: 42px;
+  text-align: right;
+}
+
+.foa-footnote {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--color-text-muted, #888f84);
+  line-height: 1.4;
+}
+
+.foa-empty {
+  padding: 24px 8px;
+  text-align: center;
+}
+
+.foa-empty-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text, #1f2420);
+}
+
+.foa-empty-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--color-text-muted, #888f84);
+}
+
+@media (max-width: 900px) {
+  .foa-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .foa-head,
+  .foa-body,
+  .foa-body--collections {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .foa-kpi {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .foa-machines {
+    margin-left: 8px;
+  }
+}

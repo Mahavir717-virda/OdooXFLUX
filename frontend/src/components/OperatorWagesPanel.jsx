@@ -316,7 +316,6 @@ export default function OperatorWagesPanel() {
               as="select"
               options={[
                 { value: 'cash', label: 'Cash' },
-                { value: 'UPI', label: 'UPI' },
                 { value: 'bank', label: 'Bank Transfer' },
               ]}
               value={payForm.payment_method}
@@ -337,7 +336,7 @@ export default function OperatorWagesPanel() {
               name="reference"
               value={payForm.reference}
               onChange={(e) => setPayForm((p) => ({ ...p, reference: e.target.value }))}
-              placeholder="UPI ref or receipt #"
+              placeholder="Receipt #"
               disabled={paying}
             />
           </div>

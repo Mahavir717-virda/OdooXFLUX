@@ -272,7 +272,7 @@ export function generateInvoicePdfBuffer(invoice, settings = {}) {
         .fontSize(8.5)
         .text(
           settings.payment_instructions ||
-            'Pay via Cash or UPI at the Dharti Agri Rentals office. Quote invoice number as reference.',
+            'Pay via Cash at the Dharti Agri Rentals office. Quote invoice number as reference.',
           left + 12,
           y + 71,
           { width: noteW - 24 }

@@ -36,7 +36,7 @@ const SECTIONS = [
   { id: 'pricing', label: 'Rental Pricing', icon: Tractor, desc: 'Effective-dated equipment rental rates. Never alters old invoices.' },
   { id: 'wages', label: 'Operator Wages', icon: Wallet, desc: 'Effective-dated hourly wage rates preserving historical work logs.' },
   { id: 'deposits', label: 'Deposits & Late Fees', icon: IndianRupee, desc: 'Small-tool security deposit defaults, late fees, and refund rules.' },
-  { id: 'payments', label: 'Payment Config', icon: CreditCard, desc: 'Cash/UPI options, UPI ID, and manual reminder intervals.' },
+  { id: 'payments', label: 'Payment Config', icon: CreditCard, desc: 'Cash payment options, due periods, and reminder intervals.' },
   { id: 'invoices', label: 'Invoice Config', icon: FileText, desc: 'Invoice prefix, numbering sequence, PDF layout, and tax rules.' },
   { id: 'subsidy', label: 'Subsidy Management', icon: Landmark, desc: 'Default harvester subsidy rate (40%) and real subsidy claim tracking.' },
   { id: 'users', label: 'Users & Roles', icon: Users, desc: 'Manage accounts, roles, activation status, and password resets.', adminOnly: true },
@@ -300,7 +300,7 @@ export default function Settings() {
     setForm((prev) => {
       const current = Array.isArray(prev.supported_payment_methods)
         ? prev.supported_payment_methods
-        : ['cash', 'upi'];
+        : ['cash'];
       const next = current.includes(method)
         ? current.filter((m) => m !== method)
         : [...current, method];
@@ -838,21 +838,6 @@ export default function Settings() {
               <div className="card-body">
                 <div className="form-grid">
                   <InputField
-                    label="Business UPI ID"
-                    name="upi_id"
-                    placeholder="dhartiagri@upi"
-                    value={form.upi_id || ''}
-                    onChange={(e) => setForm((p) => ({ ...p, upi_id: e.target.value }))}
-                    disabled={!isAdmin || saving}
-                  />
-                  <InputField
-                    label="UPI Display Name"
-                    name="upi_display_name"
-                    value={form.upi_display_name || ''}
-                    onChange={(e) => setForm((p) => ({ ...p, upi_display_name: e.target.value }))}
-                    disabled={!isAdmin || saving}
-                  />
-                  <InputField
                     label="Default Due Period (days)"
                     name="default_due_days"
                     type="number"
@@ -885,15 +870,6 @@ export default function Settings() {
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
                       <input
                         type="checkbox"
-                        checked={(form.supported_payment_methods || []).includes('upi')}
-                        onChange={() => togglePaymentMethod('upi')}
-                        disabled={!isAdmin || saving}
-                      />
-                      Accept UPI Payments (Manual verification required)
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
-                      <input
-                        type="checkbox"
                         checked={Boolean(form.reminder_enabled)}
                         onChange={(e) => setForm((p) => ({ ...p, reminder_enabled: e.target.checked }))}
                         disabled={!isAdmin || saving}
@@ -911,9 +887,6 @@ export default function Settings() {
                     disabled={!isAdmin || saving}
                   />
                 </div>
-                <p style={{ marginTop: 10, fontSize: 12.5, color: '#96610a' }}>
-                  Note: No live payment gateway is connected. UPI transactions remain pending until verified by authorized staff.
-                </p>
                 {renderSaveBar('payment_configuration')}
               </div>
             </section>

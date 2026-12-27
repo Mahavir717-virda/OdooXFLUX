@@ -56,17 +56,72 @@ export function generatePaymentReceiptPdfBuffer(payment, settings = {}) {
         .text(receiptNo, left + 340, 70, { width: pageWidth - 356, align: 'right' });
 
       let y = 122;
-      doc.roundedRect(left, y, pageWidth, 160, 8).fillAndStroke(lightBg, border);
       const rows = [
         ['Farmer Name', payment.farmer_name || '-'],
         ['Village', payment.village_name || '-'],
         ['Invoice Number', payment.invoice_number || (payment.invoice_id ? `INV-${payment.invoice_id}` : '-')],
+        ['Equipment', payment.equipment_name || '-'],
+      ];
+
+      const chargedUnit = String(payment.charged_unit || '').toLowerCase();
+      const chargedQty =
+        payment.charged_quantity !== null && payment.charged_quantity !== undefined
+          ? Number(payment.charged_quantity)
+          : null;
+      const chargedRate =
+        payment.charged_unit_rate !== null && payment.charged_unit_rate !== undefined
+          ? Number(payment.charged_unit_rate)
+          : null;
+      const areaVal =
+        payment.actual_area_acres ?? payment.planned_area_acres ?? null;
+      const plannedArea =
+        payment.planned_area_acres !== null && payment.planned_area_acres !== undefined
+          ? Number(payment.planned_area_acres)
+          : null;
+
+      if (chargedUnit === 'acre' && chargedQty !== null) {
+        const suffix =
+          plannedArea !== null && Math.abs(plannedArea - chargedQty) > 0.005
+            ? ` (of ${plannedArea.toFixed(2)} booked)`
+            : '';
+        rows.push(['Land Area Charged', `${chargedQty.toFixed(2)} acres${suffix}`]);
+      } else if (areaVal !== null) {
+        rows.push(['Land Area', `${Number(areaVal).toFixed(2)} acres`]);
+      }
+
+      if (chargedUnit === 'hour' && chargedQty !== null) {
+        rows.push(['Hours Charged', `${chargedQty.toFixed(2)} hrs`]);
+      } else if (chargedUnit === 'day' && chargedQty !== null) {
+        rows.push(['Days Charged', `${chargedQty} ${chargedQty === 1 ? 'day' : 'days'}`]);
+      }
+
+      if (chargedRate !== null && chargedUnit) {
+        rows.push(['Rate Applied', `${formatMoney(chargedRate)} / ${chargedUnit}`]);
+      }
+      if (chargedQty !== null && chargedRate !== null && chargedUnit) {
+        const sub =
+          payment.charged_subtotal !== null && payment.charged_subtotal !== undefined
+            ? Number(payment.charged_subtotal)
+            : chargedQty * chargedRate;
+        rows.push([
+          'Charge Calculation',
+          `${chargedQty.toFixed(2)} ${chargedUnit} x ${formatMoney(chargedRate)} = ${formatMoney(sub)}`,
+        ]);
+      }
+      if (payment.invoice_total !== null && payment.invoice_total !== undefined) {
+        rows.push(['Invoice Total', formatMoney(payment.invoice_total)]);
+      }
+
+      rows.push(
         ['Payment Date', formatDate(payment.payment_date)],
         ['Payment Method', String(payment.payment_method || '-').toUpperCase()],
         ['Transaction Ref / UTR', payment.transaction_id || '-'],
         ['Verification Status', String(payment.verification_status || 'verified').replace(/_/g, ' ').toUpperCase()],
-        ['Recorded By', payment.recorded_by_name || '-'],
-      ];
+        ['Recorded By', payment.recorded_by_name || '-']
+      );
+
+      const cardHeight = rows.length * 17 + 22;
+      doc.roundedRect(left, y, pageWidth, cardHeight, 8).fillAndStroke(lightBg, border);
 
       rows.forEach(([k, v], i) => {
         const ry = y + 14 + i * 17;
@@ -77,7 +132,7 @@ export function generatePaymentReceiptPdfBuffer(payment, settings = {}) {
         });
       });
 
-      y += 178;
+      y += cardHeight + 18;
       const isReversed = Boolean(payment.is_reversed || payment.verification_status === 'reversed');
       doc.roundedRect(left, y, pageWidth, 56, 8).fill(isReversed ? '#fdf2dc' : forest);
       doc

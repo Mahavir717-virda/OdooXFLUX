@@ -25,25 +25,6 @@ export default function VoiceBookingsSection() {
   const [busyId, setBusyId] = useState(null);
   const [selectedBooking, setSelectedBooking] = useState(null);
 
-  const loadVoiceBookings = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const all = await bookingsApi.list();
-      setVoiceBookings(
-        all.filter((b) => String(b.request_source || '').toLowerCase() === 'voice')
-      );
-    } catch (err) {
-      setError(err?.message || 'Failed to load AI voice bookings.');
-      setVoiceBookings([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadVoiceBookings();
-  }, [loadVoiceBookings]);
 
   const handleApprove = async (booking) => {
     setBusyId(booking.id);
@@ -55,23 +36,6 @@ export default function VoiceBookingsSection() {
       await loadVoiceBookings();
     } catch (err) {
       setError(err?.message || 'Failed to approve voice booking.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleReject = async (booking) => {
-    setBusyId(booking.id);
-    setError('');
-    setSuccess('');
-    try {
-      await bookingsApi.cancel(booking.id, {
-        reason: 'Rejected by manager from AI Voice Bookings',
-      });
-      setSuccess(`Voice booking #${booking.id} rejected.`);
-      await loadVoiceBookings();
-    } catch (err) {
-      setError(err?.message || 'Failed to reject voice booking.');
     } finally {
       setBusyId(null);
     }
@@ -173,31 +137,6 @@ export default function VoiceBookingsSection() {
 
   return (
     <section className="card" style={{ marginTop: '1.5rem' }}>
-      <div
-        className="card-header"
-        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <PhoneCall size={18} />
-          <h3 className="card-title" style={{ margin: 0 }}>
-            AI Voice Bookings
-          </h3>
-        </div>
-        <Button size="sm" variant="secondary" onClick={loadVoiceBookings} disabled={loading}>
-          <RefreshCw size={14} /> Refresh
-        </Button>
-      </div>
-
-      {error && <ErrorBanner message={error} />}
-      {success && <SuccessBanner message={success} />}
-
-      <DataTable
-        columns={columns}
-        rows={voiceBookings}
-        loading={loading}
-        emptyTitle="No AI voice bookings yet"
-        emptyDescription="Bookings created by farmers calling the Hindi AI voice assistant will appear here."
-      />
 
       {selectedBooking && (
         <Modal

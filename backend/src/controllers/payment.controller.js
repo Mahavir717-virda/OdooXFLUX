@@ -4,7 +4,7 @@ import { generatePaymentReceiptPdfBuffer } from '../services/payment-receipt-pdf
 import { sendSMS, getFarmerPhoneByInvoiceId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
 
-const METHODS = new Set(['cash', 'upi']);
+const METHODS = new Set(['cash']);
 const SUBSIDY = new Set(['draft', 'submitted', 'approved', 'rejected', 'disbursed']);
 
 export async function record(req, res, next) {
@@ -18,11 +18,9 @@ export async function record(req, res, next) {
     )
       return sendError(
         res,
-        'invoice_id, positive amount, and cash or upi payment_method are required.',
+        'invoice_id, positive amount, and cash payment_method are required.',
         400
       );
-    if (b.payment_method === 'upi' && !b.transaction_id)
-      return sendError(res, 'UPI payments require transaction_id / UTR number.', 400);
     const result = await p.recordPayment({
       ...b,
       performed_by: req.user?.id || null,
@@ -121,12 +119,9 @@ export async function submit(req, res, next) {
     ) {
       return sendError(
         res,
-        'invoice_id, positive amount, and cash or upi payment_method are required.',
+        'invoice_id, positive amount, and cash payment_method are required.',
         400
       );
-    }
-    if (b.payment_method === 'upi' && !b.transaction_id) {
-      return sendError(res, 'UPI submissions require transaction_id / UTR number.', 400);
     }
     const result = await p.submitPaymentCollection({
       ...b,

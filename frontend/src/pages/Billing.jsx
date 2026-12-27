@@ -31,7 +31,6 @@ import {
   bookingsApi,
   notificationsApi,
   settingsApi,
-  toolRentalsApi,
   villagesApi,
 } from '../services/api';
 import dhartiLogo from '../assets/dharti-logo.png';
@@ -399,11 +398,7 @@ export default function Billing() {
         ...(genNotes.trim() ? { notes: genNotes.trim() } : {}),
         as_draft: genAsDraft,
       };
-      if (genSource === 'booking') {
-        await billingApi.generateFromBooking(genTargetId, payload);
-      } else {
-        await billingApi.generateFromToolRental(genTargetId, payload);
-      }
+      await billingApi.generateFromBooking(genTargetId, payload);
       setSuccess(genAsDraft ? 'Draft invoice created.' : 'Invoice generated successfully.');
       setGenOpen(false);
       await loadInvoices();
@@ -485,6 +480,34 @@ export default function Billing() {
       key: 'invoice_date',
       label: 'Invoice Date',
       render: (row) => formatDate(row.invoice_date),
+    },
+    {
+      key: 'work_acres',
+      label: 'Work (Acres)',
+      render: (row) => {
+        const done =
+          row.actual_area_acres !== null && row.actual_area_acres !== undefined
+            ? Number(row.actual_area_acres)
+            : null;
+        const planned =
+          row.planned_area_acres !== null && row.planned_area_acres !== undefined
+            ? Number(row.planned_area_acres)
+            : null;
+        if (done !== null) {
+          return (
+            <span>
+              <b>{done.toFixed(2)} ac</b>
+              {planned !== null && Math.abs(planned - done) > 0.005 ? (
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+                  of {planned.toFixed(2)} ac booked
+                </span>
+              ) : null}
+            </span>
+          );
+        }
+        if (planned !== null) return `${planned.toFixed(2)} ac`;
+        return '—';
+      },
     },
     {
       key: 'total_amount',
@@ -994,13 +1017,37 @@ export default function Billing() {
                       <b>{selectedInvoice.operator_name || 'Not Applicable'}</b>
                     </div>
                     <div className="inv-metric">
-                      <span>Hours / Acres</span>
+                      <span>Work Done (Acres / Hrs)</span>
                       <b>
-                        {selectedInvoice.actual_hours != null
-                          ? `${selectedInvoice.actual_hours} hrs`
-                          : selectedInvoice.actual_area_acres != null
-                          ? `${selectedInvoice.actual_area_acres} acres`
-                          : '—'}
+                        {(() => {
+                          const parts = [];
+                          const doneArea =
+                            selectedInvoice.actual_area_acres !== null &&
+                            selectedInvoice.actual_area_acres !== undefined
+                              ? Number(selectedInvoice.actual_area_acres)
+                              : null;
+                          const plannedArea =
+                            selectedInvoice.planned_area_acres !== null &&
+                            selectedInvoice.planned_area_acres !== undefined
+                              ? Number(selectedInvoice.planned_area_acres)
+                              : null;
+                          if (doneArea !== null) {
+                            parts.push(
+                              plannedArea !== null && Math.abs(plannedArea - doneArea) > 0.005
+                                ? `${doneArea.toFixed(2)} / ${plannedArea.toFixed(2)} acres`
+                                : `${doneArea.toFixed(2)} acres`
+                            );
+                          } else if (plannedArea !== null) {
+                            parts.push(`${plannedArea.toFixed(2)} acres`);
+                          }
+                          if (
+                            selectedInvoice.actual_hours !== null &&
+                            selectedInvoice.actual_hours !== undefined
+                          ) {
+                            parts.push(`${Number(selectedInvoice.actual_hours).toFixed(2)} hrs`);
+                          }
+                          return parts.length > 0 ? parts.join(' · ') : '—';
+                        })()}
                       </b>
                     </div>
                   </div>
@@ -1052,7 +1099,7 @@ export default function Billing() {
                       </p>
                       <p>
                         {settings?.payment_instructions ||
-                          'Pay via Cash or UPI at the Dharti Agri Rentals office. Quote invoice number as reference.'}
+                          'Pay via Cash at the Dharti Agri Rentals office. Quote invoice number as reference.'}
                       </p>
                       {selectedInvoice.cancelled_reason && (
                         <p style={{ color: '#c2553f', marginTop: 8 }}>
