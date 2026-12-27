@@ -127,7 +127,10 @@ export async function fleetSummary(req, res, next) {
     return sendSuccess(
       res,
       'Fleet availability summary fetched successfully',
-      await scheduling.getFleetSummary({ date: req.query.date || null })
+      await scheduling.getFleetSummary({
+        date: req.query.date || null,
+        include_tools: req.query.include_tools,
+      })
     );
   } catch (e) {
     next(e);

@@ -12,7 +12,7 @@ router.get('/availability/equipment', allowRoles('admin', 'manager', 'operator')
 router.get('/availability/operators', allowRoles('admin', 'manager', 'operator'), controller.operators);
 router.get('/summary', allowRoles('admin', 'manager', 'operator'), controller.summary);
 router.get('/operators-summary', allowRoles('admin', 'manager', 'operator'), controller.operatorsSummary);
-router.get('/fleet-summary', allowRoles('admin', 'manager', 'operator'), controller.fleetSummary);
+router.get('/fleet-summary', allowRoles('admin', 'manager', 'operator', 'farmer'), controller.fleetSummary);
 router.get('/travel-times', allowRoles('admin', 'manager', 'operator'), controller.travelTimes);
 router.put('/travel-times', allowRoles('admin', 'manager'), controller.saveTravelTime);
 router.post('/assignments', allowRoles('admin', 'manager'), controller.assign);

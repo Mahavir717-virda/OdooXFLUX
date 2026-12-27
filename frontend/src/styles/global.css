@@ -1514,7 +1514,7 @@ p {
 .bw-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 10px;
 }
 
 /* Horizontal Stepper */
@@ -1523,7 +1523,7 @@ p {
   align-items: flex-start;
   justify-content: space-between;
   position: relative;
-  padding-bottom: 14px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--color-border);
   gap: 4px;
 }
@@ -1535,13 +1535,13 @@ p {
   align-items: center;
   text-align: center;
   position: relative;
-  gap: 6px;
+  gap: 4px;
 }
 
 .bw-step::after {
   content: '';
   position: absolute;
-  top: 14px;
+  top: 12px;
   left: 50%;
   width: 100%;
   height: 2px;
@@ -1558,13 +1558,13 @@ p {
 }
 
 .bw-step-circle {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   background: var(--color-neutral-bg);
   color: var(--color-text-muted);
@@ -1578,7 +1578,7 @@ p {
   background: var(--color-primary);
   color: #fff;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 4px var(--color-primary-light);
+  box-shadow: 0 0 0 3px var(--color-primary-light);
 }
 
 .bw-step--done .bw-step-circle {
@@ -1588,10 +1588,10 @@ p {
 }
 
 .bw-step-label {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--color-text-muted);
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .bw-step--active .bw-step-label {
@@ -1613,11 +1613,11 @@ p {
 .bw-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .bw-label {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--color-text);
 }
@@ -1630,10 +1630,10 @@ p {
 .bw-select,
 .bw-textarea {
   width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
+  min-height: 34px;
+  padding: 5px 10px;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-text);
   background-color: var(--color-surface);
   border: 1px solid var(--color-border-strong);
@@ -1643,7 +1643,7 @@ p {
 }
 
 .bw-textarea {
-  min-height: 68px;
+  min-height: 58px;
   resize: vertical;
 }
 
@@ -1683,45 +1683,46 @@ p {
 
 .bw-section-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text);
 }
 
 .bw-count-badge {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--color-primary-light);
   color: var(--color-primary);
   border: 1px solid var(--color-primary-border);
 }
 
-/* Rental Cards Grid (vending-machine style) */
+/* Rental Cards Grid (compact horizontal cards to avoid scrolling) */
 .bw-rental-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
 }
 
 .bw-rental-card {
+  position: relative;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: stretch;
   padding: 0;
   text-align: left;
   background: var(--color-surface);
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
   overflow: hidden;
   cursor: pointer;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease, background-color 0.18s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
 .bw-rental-card:hover {
   border-color: var(--color-primary-border);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
 }
 
 .bw-rental-card--selected {
@@ -1730,22 +1731,50 @@ p {
   box-shadow: var(--shadow-md);
 }
 
+.bw-rental-card--disabled,
+.bw-rental-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+  background: var(--color-surface-subtle);
+  border-color: var(--color-border);
+  box-shadow: none;
+  transform: none;
+}
+
+.bw-rental-card--disabled:hover,
+.bw-rental-card:disabled:hover {
+  border-color: var(--color-border);
+  box-shadow: none;
+  transform: none;
+}
+
+.bw-rental-card--disabled .bw-rental-img,
+.bw-rental-card:disabled .bw-rental-img {
+  filter: grayscale(0.75);
+}
+
+.bw-rental-card--disabled .bw-rental-status,
+.bw-rental-card:disabled .bw-rental-status {
+  color: #8c3f31;
+}
+
 .bw-rental-img-wrap {
   position: relative;
-  width: 100%;
-  aspect-ratio: 4 / 3;
+  flex: 0 0 74px;
+  width: 74px;
   background: var(--color-surface-subtle);
-  border-bottom: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+  padding: 5px;
 }
 
 .bw-rental-img {
   width: 100%;
   height: 100%;
+  max-height: 76px;
   object-fit: contain;
   object-position: center;
   display: block;
@@ -1753,16 +1782,16 @@ p {
 
 .bw-check {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 24px;
-  height: 24px;
+  top: 6px;
+  right: 6px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(255, 255, 255, 0.92);
-  border: 2px solid var(--color-border-strong);
+  border: 1.5px solid var(--color-border-strong);
   color: transparent;
   transition: all 0.15s ease;
 }
@@ -1774,38 +1803,49 @@ p {
 }
 
 .bw-rental-body {
-  padding: 10px 12px 12px;
+  padding: 8px 26px 8px 9px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  justify-content: center;
+  gap: 2px;
   flex: 1;
+  min-width: 0;
 }
 
 .bw-rental-name {
   margin: 0;
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--color-text);
-  line-height: 1.3;
+  line-height: 1.2;
 }
 
 .bw-rental-price {
   margin: 0;
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--color-primary);
+  line-height: 1.25;
 }
 
 .bw-rental-unit {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--color-text-secondary);
 }
 
+.bw-rental-avail {
+  margin: 1px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
 .bw-rental-status {
-  margin-top: auto;
-  padding-top: 6px;
-  font-size: 12px;
+  margin-top: 2px;
+  padding-top: 0;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--color-text-muted);
 }
@@ -1819,15 +1859,15 @@ p {
   background: var(--color-primary-light);
   border: 1px solid var(--color-primary-border);
   border-radius: var(--radius-md);
-  padding: 12px 14px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 .bw-summary-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--color-primary);
 }
@@ -1835,13 +1875,13 @@ p {
 .bw-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .bw-chip {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--color-surface);
   color: var(--color-text);
@@ -1850,7 +1890,7 @@ p {
 
 .bw-summary-row {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--color-text);
 }
 
@@ -1924,7 +1964,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 14px;
+  padding-top: 10px;
   border-top: 1px solid var(--color-border);
 }
 
@@ -1940,32 +1980,17 @@ p {
     grid-template-columns: 1fr;
   }
 
-  .bw-step-circle {
-    width: 26px;
-    height: 26px;
-    font-size: 11px;
-  }
-
-  .bw-step::after {
-    top: 12px;
-  }
-
   .bw-step-label {
-    font-size: 10.5px;
+    font-size: 10px;
   }
 
   .bw-rental-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .bw-rental-body {
-    padding: 8px 10px 10px;
-  }
-
-  .bw-rental-name,
-  .bw-rental-price {
-    font-size: 13px;
+    padding: 7px 26px 7px 9px;
   }
 }
 

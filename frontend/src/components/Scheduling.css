@@ -1,0 +1,239 @@
+/* Scoped styles for Schedule & Fair Dispatch (Phase 2 Redesign) */
+
+.sched-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.sched-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sched-date-wrap {
+  width: 168px;
+}
+
+.sched-updated {
+  font-size: 12px;
+  color: var(--color-text-muted, #888f84);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sched-panel {
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, #e8e6df);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(28, 35, 29, 0.03);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.sched-panel-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 22px 13px;
+  border-bottom: 1px solid var(--color-border, #e8e6df);
+  flex-wrap: wrap;
+}
+
+.sched-panel-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--color-text, #1f2420);
+  letter-spacing: -0.01em;
+}
+
+.sched-panel-subtitle {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #5c635b);
+}
+
+.sched-panel-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary, #5c635b);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sched-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+/* Dispatch & queue cell typography */
+.sched-time-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sched-time-date {
+  font-size: 12px;
+  color: var(--color-text-muted, #888f84);
+}
+
+.sched-time-range {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--color-text, #1f2420);
+}
+
+.sched-equip-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sched-equip-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text, #1f2420);
+}
+
+.sched-equip-code {
+  font-size: 11.5px;
+  color: var(--color-text-muted, #888f84);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.02em;
+}
+
+.sched-queue-num {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary, #5c635b);
+  font-variant-numeric: tabular-nums;
+}
+
+.sched-meta-sub {
+  font-size: 12px;
+  color: var(--color-text-muted, #888f84);
+}
+
+.sched-priority-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sched-priority-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #8f5b14;
+}
+
+.sched-priority-standard {
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #5c635b);
+}
+
+/* Subtle inline status indicator (dot + text, no bulky pill badge) */
+.sched-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text, #1f2420);
+  white-space: nowrap;
+}
+
+.sched-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #888f84;
+}
+
+.sched-status--assigned .sched-status-dot {
+  background: #5b7b66;
+}
+
+.sched-status--en_route .sched-status-dot,
+.sched-status--in_progress .sched-status-dot {
+  background: #c98a3c;
+}
+
+.sched-status--completed .sched-status-dot {
+  background: #3d7a52;
+}
+
+.sched-status--cancelled .sched-status-dot {
+  background: #b55d4c;
+}
+
+.sched-status--priority .sched-status-dot {
+  background: #c98a3c;
+}
+
+/* Assignment modal context strip */
+.sched-modal-context {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--color-border, #e8e6df);
+  border-radius: 8px;
+  background: var(--color-surface-subtle, #f9f8f4);
+}
+
+.sched-modal-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sched-modal-meta-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted, #888f84);
+}
+
+.sched-modal-meta-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text, #1f2420);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sched-rainfall-wrap {
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .sched-panel-head {
+    padding: 14px 16px 12px;
+  }
+
+  .sched-modal-context {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .sched-date-wrap {
+    width: 100%;
+    max-width: 220px;
+  }
+}

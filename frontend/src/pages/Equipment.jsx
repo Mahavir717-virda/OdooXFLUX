@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, RefreshCw, Tractor } from 'lucide-react';
+import {
+  CheckCircle2,
+  Eye,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Tractor,
+  Wrench,
+} from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
-import StatusBadge from '../components/StatusBadge';
+import ActionMenu from '../components/ActionMenu';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
-import { equipmentApi } from '../services/api';
-
 import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
+import { equipmentApi, maintenanceApi } from '../services/api';
+import '../components/Equipment.css';
 
 const RATE_UNITS = [
   { value: 'hour', label: 'Per Hour' },
@@ -23,6 +31,12 @@ const STATUS_OPTIONS = [
   { value: 'in_use', label: 'In Use' },
   { value: 'maintenance', label: 'Maintenance' },
   { value: 'retired', label: 'Retired' },
+];
+
+const MAINTENANCE_FILTER_OPTIONS = [
+  { value: 'under_maintenance', label: 'Under Maintenance' },
+  { value: 'open_ticket', label: 'Has Open Service' },
+  { value: 'healthy', label: 'No Open Service' },
 ];
 
 const EMPTY_FORM = {
@@ -40,8 +54,38 @@ function getEquipmentId(row) {
   return row?.id ?? row?._id;
 }
 
+function formatLocalDate(value) {
+  if (!value) return '—';
+  const str = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return str.slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatCurrency(rate) {
+  if (rate === undefined || rate === null || rate === '') return '—';
+  const num = Number(rate);
+  if (Number.isNaN(num)) return '—';
+  return `₹${num.toLocaleString('en-IN')}`;
+}
+
+function EquipmentStatus({ status }) {
+  const key = String(status || 'available').toLowerCase().replace(/\s+/g, '_');
+  return (
+    <span className="equip-status">
+      <span className={`equip-dot equip-dot--${key}`} aria-hidden="true" />
+      <span>{formatLabel(key)}</span>
+    </span>
+  );
+}
+
 export default function Equipment() {
   const [equipment, setEquipment] = useState([]);
+  const [maintenanceRows, setMaintenanceRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -49,7 +93,9 @@ export default function Equipment() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [maintenanceFilter, setMaintenanceFilter] = useState('');
 
+  // Add / Edit modal
   const [formOpen, setFormOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -57,12 +103,22 @@ export default function Equipment() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // Details modal
+  const [detailItem, setDetailItem] = useState(null);
+  const [detailHistory, setDetailHistory] = useState([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+
   const loadEquipment = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const list = await equipmentApi.list();
+      const [list, maint] = await Promise.all([
+        equipmentApi.list(),
+        maintenanceApi.list().catch(() => []),
+      ]);
       setEquipment(list);
+      setMaintenanceRows(maint);
     } catch (err) {
       setError(err?.message || 'Failed to load equipment.');
       setEquipment([]);
@@ -73,10 +129,14 @@ export default function Equipment() {
 
   useEffect(() => {
     let active = true;
-    equipmentApi
-      .list()
-      .then((list) => {
-        if (active) setEquipment(list);
+    Promise.all([
+      equipmentApi.list(),
+      maintenanceApi.list().catch(() => []),
+    ])
+      .then(([list, maint]) => {
+        if (!active) return;
+        setEquipment(list);
+        setMaintenanceRows(maint);
       })
       .catch((err) => {
         if (!active) return;
@@ -91,13 +151,56 @@ export default function Equipment() {
     };
   }, []);
 
+  // Track which machines have open maintenance tickets (pending / in_progress)
+  const openMaintenanceIds = useMemo(() => {
+    const ids = new Set();
+    for (const m of maintenanceRows) {
+      if (String(m.status || '').toLowerCase() !== 'completed') {
+        ids.add(String(m.equipment_id));
+      }
+    }
+    return ids;
+  }, [maintenanceRows]);
+
+  // Fleet overview counts from live DB records
+  const overview = useMemo(() => {
+    let available = 0;
+    let inUse = 0;
+    let underMaint = 0;
+    for (const item of equipment) {
+      const s = String(item.status || '').toLowerCase();
+      if (s === 'available') available += 1;
+      else if (s === 'booked' || s === 'in_use') inUse += 1;
+      else if (s === 'maintenance') underMaint += 1;
+    }
+    return {
+      total: equipment.length,
+      available,
+      inUse,
+      underMaint,
+    };
+  }, [equipment]);
+
   const filteredEquipment = useMemo(() => {
     const query = search.trim().toLowerCase();
     return equipment.filter((item) => {
-      const itemType = item.type || item.category || '';
-      const itemStatus = item.status || '';
-      if (typeFilter && itemType.toLowerCase() !== typeFilter.toLowerCase()) return false;
-      if (statusFilter && itemStatus.toLowerCase() !== statusFilter.toLowerCase()) return false;
+      const idStr = String(getEquipmentId(item));
+      const itemType = String(item.type || item.equipment_type || '').toLowerCase();
+      const itemStatus = String(item.status || '').toLowerCase();
+      const hasOpenTicket = openMaintenanceIds.has(idStr);
+
+      if (typeFilter && itemType !== typeFilter.toLowerCase()) return false;
+      if (statusFilter && itemStatus !== statusFilter.toLowerCase()) return false;
+      if (maintenanceFilter === 'under_maintenance' && itemStatus !== 'maintenance') {
+        return false;
+      }
+      if (maintenanceFilter === 'open_ticket' && !hasOpenTicket) return false;
+      if (
+        maintenanceFilter === 'healthy' &&
+        (itemStatus === 'maintenance' || hasOpenTicket)
+      ) {
+        return false;
+      }
       if (!query) return true;
       return (
         String(item.name || '').toLowerCase().includes(query) ||
@@ -105,7 +208,22 @@ export default function Equipment() {
         String(item.model || '').toLowerCase().includes(query)
       );
     });
-  }, [equipment, search, typeFilter, statusFilter]);
+  }, [equipment, search, typeFilter, statusFilter, maintenanceFilter, openMaintenanceIds]);
+
+  const openDetailsModal = async (item) => {
+    setDetailItem(item);
+    setDetailHistory([]);
+    setDetailError('');
+    setDetailLoading(true);
+    try {
+      const history = await maintenanceApi.getHistory(getEquipmentId(item));
+      setDetailHistory(history);
+    } catch (err) {
+      setDetailError(err?.message || 'Failed to load maintenance history.');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   const openAddModal = () => {
     setEditingItem(null);
@@ -132,6 +250,23 @@ export default function Equipment() {
     setFormOpen(true);
   };
 
+  const handleQuickStatus = async (item, nextStatus) => {
+    setError('');
+    setSuccess('');
+    try {
+      await equipmentApi.updateStatus(getEquipmentId(item), nextStatus);
+      setSuccess(
+        `Status updated to ${formatLabel(nextStatus)} for ${item.name}${item.code ? ` (${item.code})` : ''}.`
+      );
+      if (detailItem && getEquipmentId(detailItem) === getEquipmentId(item)) {
+        setDetailItem((prev) => (prev ? { ...prev, status: nextStatus } : prev));
+      }
+      await loadEquipment();
+    } catch (err) {
+      setError(err?.message || 'Failed to update equipment status.');
+    }
+  };
+
   const validateForm = () => {
     const errors = {};
     if (!form.name.trim()) errors.name = 'Equipment name is required.';
@@ -139,7 +274,7 @@ export default function Equipment() {
     if (form.rental_rate === '' || Number(form.rental_rate) <= 0) {
       errors.rental_rate = 'Enter a valid rental rate greater than 0.';
     }
-    if (!form.rate_unit) errors.rate_unit = 'Select a billing unit.';
+    if (!form.rate_unit) errors.rate_unit = 'Select a rental unit.';
     if (form.meter_reading !== '' && Number(form.meter_reading) < 0) {
       errors.meter_reading = 'Meter reading cannot be negative.';
     }
@@ -191,59 +326,138 @@ export default function Equipment() {
   };
 
   const columns = [
-    { key: 'code', label: 'Code', render: (row) => row.code || '—' },
-    { key: 'name', label: 'Equipment Name' },
+    {
+      key: 'name',
+      label: 'Equipment',
+      render: (row) => (
+        <button
+          type="button"
+          className="equip-name-btn"
+          onClick={() => openDetailsModal(row)}
+        >
+          {row.name || '—'}
+        </button>
+      ),
+    },
+    {
+      key: 'code',
+      label: 'Asset Code',
+      render: (row) => <span className="equip-code">{row.code || '—'}</span>,
+    },
     {
       key: 'type',
       label: 'Type',
-      render: (row) => formatLabel(row.type || row.equipment_type || row.category),
+      render: (row) => formatLabel(row.type || row.equipment_type),
     },
     {
-      key: 'rental_rate',
-      label: 'Rental Rate',
-      render: (row) => {
-        const rate = row.rental_rate ?? row.rate;
-        const unit = row.rate_unit || row.unit || '';
-        return rate !== undefined && rate !== null ? `₹${rate} / ${unit || 'unit'}` : '—';
-      },
+      key: 'model',
+      label: 'Model',
+      render: (row) => row.model || '—',
     },
     {
       key: 'meter_reading',
       label: 'Meter Reading',
       render: (row) => {
         const reading = row.meter_reading ?? row.meterReading;
-        return reading !== undefined && reading !== null ? `${reading} hrs` : '—';
+        return reading !== undefined && reading !== null ? (
+          <span className="equip-num">{reading} hrs</span>
+        ) : (
+          '—'
+        );
+      },
+    },
+    {
+      key: 'rental_rate',
+      label: 'Rental Rate',
+      render: (row) => (
+        <span className="equip-num">{formatCurrency(row.rental_rate ?? row.rate)}</span>
+      ),
+    },
+    {
+      key: 'rate_unit',
+      label: 'Unit',
+      render: (row) => {
+        const unit = row.rate_unit || row.rental_unit || '';
+        return unit ? `per ${unit}` : '—';
       },
     },
     {
       key: 'status',
       label: 'Status',
-      render: (row) => <StatusBadge status={row.status || 'Available'} />,
+      render: (row) => <EquipmentStatus status={row.status} />,
     },
     {
       key: 'actions',
       label: 'Actions',
-      render: (row) => (
-        <div className="row-actions">
-          <button
-            type="button"
-            className="icon-btn"
-            title="Edit equipment"
-            aria-label={`Edit ${row.name}`}
-            onClick={() => openEditModal(row)}
-          >
-            <Pencil size={15} />
-          </button>
-        </div>
-      ),
+      render: (row) => {
+        const current = String(row.status || '').toLowerCase();
+        const items = [
+          {
+            label: 'View Details',
+            icon: Eye,
+            onClick: () => openDetailsModal(row),
+          },
+          {
+            label: 'Edit Equipment',
+            icon: Pencil,
+            onClick: () => openEditModal(row),
+          },
+          { type: 'separator' },
+        ];
+        if (current !== 'available') {
+          items.push({
+            label: 'Mark Available',
+            icon: CheckCircle2,
+            onClick: () => handleQuickStatus(row, 'available'),
+          });
+        }
+        if (current !== 'maintenance') {
+          items.push({
+            label: 'Mark Maintenance',
+            icon: Wrench,
+            onClick: () => handleQuickStatus(row, 'maintenance'),
+          });
+        }
+        return <ActionMenu items={items} label={`Actions for ${row.name} ${row.code || ''}`} />;
+      },
     },
   ];
 
+  const historyColumns = [
+    {
+      key: 'service_date',
+      label: 'Date',
+      render: (row) => formatLocalDate(row.service_date || row.maintenance_date),
+    },
+    {
+      key: 'service_type',
+      label: 'Type',
+      render: (row) => formatLabel(row.service_type || row.maintenance_type),
+    },
+    {
+      key: 'description',
+      label: 'Description',
+      render: (row) => row.description || '—',
+    },
+    {
+      key: 'cost',
+      label: 'Cost',
+      render: (row) => formatCurrency(row.cost),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (row) => formatLabel(row.status || 'pending'),
+    },
+  ];
+
+  const hasFilters = Boolean(search || typeFilter || statusFilter || maintenanceFilter);
+
   return (
-    <div className="page">
+    <div className="equip-page">
       <PageHeader
-        title="Equipment"
-        description="Manage tractors, harvesters, attachments, rental rates, status, and meter readings."
+        title="Equipment Inventory"
+        description="Manage fleet assets, unique codes, rental rates, live status, and maintenance history."
         actions={
           <>
             <Button variant="outline" icon={RefreshCw} onClick={loadEquipment} disabled={loading}>
@@ -259,16 +473,60 @@ export default function Equipment() {
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadEquipment} />}
 
-      <section className="card">
-        <div className="card-header">
-          <div className="filter-bar" style={{ width: '100%' }}>
+      {/* Compact Fleet Summary Strip */}
+      <section className="equip-summary-strip" aria-label="Fleet Overview">
+        <div className="equip-summary-cell">
+          <span className="equip-summary-label">Total Equipment</span>
+          <strong className="equip-summary-num">{loading ? '—' : overview.total}</strong>
+          <span className="equip-summary-note">Registered fleet assets</span>
+        </div>
+        <div className="equip-summary-cell">
+          <span className="equip-summary-label">Available</span>
+          <strong className="equip-summary-num equip-summary-num--ok">
+            {loading ? '—' : overview.available}
+          </strong>
+          <span className="equip-summary-note">Ready for dispatch</span>
+        </div>
+        <div className="equip-summary-cell">
+          <span className="equip-summary-label">Currently In Use</span>
+          <strong className="equip-summary-num equip-summary-num--warn">
+            {loading ? '—' : overview.inUse}
+          </strong>
+          <span className="equip-summary-note">Booked or active in field</span>
+        </div>
+        <div className="equip-summary-cell">
+          <span className="equip-summary-label">Under Maintenance</span>
+          <strong className="equip-summary-num equip-summary-num--danger">
+            {loading ? '—' : overview.underMaint}
+          </strong>
+          <span className="equip-summary-note">Unavailable in workshop</span>
+        </div>
+      </section>
+
+      {/* Equipment Inventory Table */}
+      <section className="equip-panel" aria-label="Equipment Inventory">
+        <div className="equip-panel-head">
+          <div>
+            <h3 className="equip-panel-title">Fleet Inventory</h3>
+            <p className="equip-panel-subtitle">
+              Click any equipment name to inspect details and maintenance history
+            </p>
+          </div>
+          <span className="equip-panel-count">
+            {filteredEquipment.length} of {equipment.length} assets
+          </span>
+        </div>
+
+        <div className="equip-filters">
+          <div className="equip-filter-search">
             <InputField
               name="searchEquipment"
-              placeholder="Search by name, code, or model..."
-              className="filter-search"
+              placeholder="Search by equipment name, asset code, or model..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+          </div>
+          <div className="equip-filter-select">
             <InputField
               name="typeFilter"
               as="select"
@@ -277,6 +535,8 @@ export default function Equipment() {
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
             />
+          </div>
+          <div className="equip-filter-select">
             <InputField
               name="statusFilter"
               as="select"
@@ -286,21 +546,141 @@ export default function Equipment() {
               onChange={(e) => setStatusFilter(e.target.value)}
             />
           </div>
+          <div className="equip-filter-select">
+            <InputField
+              name="maintenanceFilter"
+              as="select"
+              placeholder="All Maintenance"
+              options={MAINTENANCE_FILTER_OPTIONS}
+              value={maintenanceFilter}
+              onChange={(e) => setMaintenanceFilter(e.target.value)}
+            />
+          </div>
+          {hasFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch('');
+                setTypeFilter('');
+                setStatusFilter('');
+                setMaintenanceFilter('');
+              }}
+            >
+              Clear
+            </Button>
+          )}
         </div>
-        <DataTable
-          columns={columns}
-          rows={filteredEquipment}
-          loading={loading}
-          emptyIcon={Tractor}
-          emptyTitle="No equipment found"
-          emptyDescription={
-            search || typeFilter || statusFilter
-              ? 'No equipment matches your current filters.'
-              : 'Click "Add Equipment" to add machinery to your fleet.'
-          }
-        />
+
+        <div className="equip-table-scroll">
+          <DataTable
+            columns={columns}
+            rows={filteredEquipment}
+            loading={loading}
+            emptyIcon={Tractor}
+            emptyTitle="No equipment found"
+            emptyDescription={
+              hasFilters
+                ? 'No equipment matches your current filters.'
+                : 'Click "Add Equipment" to add machinery to your fleet.'
+            }
+          />
+        </div>
       </section>
 
+      {/* Equipment Details Modal */}
+      <Modal
+        isOpen={Boolean(detailItem)}
+        title={detailItem?.name || 'Equipment Details'}
+        subtitle={
+          detailItem?.code
+            ? `Asset Code: ${detailItem.code} · ID #${getEquipmentId(detailItem)}`
+            : detailItem
+            ? `Equipment ID #${getEquipmentId(detailItem)}`
+            : undefined
+        }
+        size="lg"
+        onClose={() => setDetailItem(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDetailItem(null)}>
+              Close
+            </Button>
+            {detailItem && (
+              <Button
+                variant="primary"
+                icon={Pencil}
+                onClick={() => {
+                  const target = detailItem;
+                  setDetailItem(null);
+                  openEditModal(target);
+                }}
+              >
+                Edit Equipment
+              </Button>
+            )}
+          </>
+        }
+      >
+        {detailItem && (
+          <>
+            <div className="equip-detail-grid">
+              <div className="equip-detail-item">
+                <span className="equip-detail-label">Equipment Name</span>
+                <span className="equip-detail-value">{detailItem.name || '—'}</span>
+              </div>
+              <div className="equip-detail-item">
+                <span className="equip-detail-label">Asset Code</span>
+                <span className="equip-detail-value equip-code">
+                  {detailItem.code || '—'}
+                </span>
+              </div>
+              <div className="equip-detail-item">
+                <span className="equip-detail-label">Equipment Type</span>
+                <span className="equip-detail-value">
+                  {formatLabel(detailItem.type || detailItem.equipment_type)}
+                </span>
+              </div>
+              <div className="equip-detail-item">
+                <span className="equip-detail-label">Model</span>
+                <span className="equip-detail-value">{detailItem.model || '—'}</span>
+              </div>
+              <div className="equip-detail-item">
+                <span className="equip-detail-label">Rental Rate</span>
+                <span className="equip-detail-value">
+                  {formatCurrency(detailItem.rental_rate ?? detailItem.rate)}
+                  {detailItem.rate_unit || detailItem.rental_unit
+                    ? ` / ${detailItem.rate_unit || detailItem.rental_unit}`
+                    : ''}
+                </span>
+              </div>
+              <div className="equip-detail-item">
+                <span className="equip-detail-label">Current Meter Reading</span>
+                <span className="equip-detail-value">
+                  {detailItem.meter_reading != null ? `${detailItem.meter_reading} hrs` : '—'}
+                </span>
+              </div>
+              <div className="equip-detail-item">
+                <span className="equip-detail-label">Current Status</span>
+                <EquipmentStatus status={detailItem.status} />
+              </div>
+            </div>
+
+            <h4 className="equip-detail-section-title">Maintenance History</h4>
+            <DataTable
+              columns={historyColumns}
+              rows={detailHistory}
+              loading={detailLoading}
+              error={detailError || null}
+              emptyIcon={Wrench}
+              emptyTitle="No maintenance history"
+              emptyDescription="Maintenance records for this machine will appear here."
+            />
+          </>
+        )}
+      </Modal>
+
+      {/* Add / Edit Equipment Modal */}
       <Modal
         isOpen={formOpen}
         title={editingItem ? 'Edit Equipment' : 'Add Equipment'}
@@ -330,16 +710,8 @@ export default function Equipment() {
               value={form.name}
               onChange={handleFieldChange}
               error={fieldErrors.name}
-              placeholder="e.g. Mahindra 575 DI"
+              placeholder="e.g. Tractor"
               required
-              disabled={submitting}
-            />
-            <InputField
-              label="Asset Code"
-              name="code"
-              value={form.code}
-              onChange={handleFieldChange}
-              placeholder="e.g. TR-001"
               disabled={submitting}
             />
             <InputField
@@ -354,7 +726,15 @@ export default function Equipment() {
               disabled={submitting}
             />
             <InputField
-              label="Model / HP"
+              label="Asset Code"
+              name="code"
+              value={form.code}
+              onChange={handleFieldChange}
+              placeholder="e.g. TR-001"
+              disabled={submitting}
+            />
+            <InputField
+              label="Model"
               name="model"
               value={form.model}
               onChange={handleFieldChange}
@@ -370,12 +750,12 @@ export default function Equipment() {
               value={form.rental_rate}
               onChange={handleFieldChange}
               error={fieldErrors.rental_rate}
-              placeholder="e.g. 800"
+              placeholder="e.g. 1000"
               required
               disabled={submitting}
             />
             <InputField
-              label="Rate Unit"
+              label="Rental Unit"
               name="rate_unit"
               as="select"
               options={RATE_UNITS}
@@ -386,16 +766,7 @@ export default function Equipment() {
               disabled={submitting}
             />
             <InputField
-              label="Current Status"
-              name="status"
-              as="select"
-              options={STATUS_OPTIONS}
-              value={form.status}
-              onChange={handleFieldChange}
-              disabled={submitting}
-            />
-            <InputField
-              label="Meter Reading (Hours)"
+              label="Initial Meter Reading (Hours)"
               name="meter_reading"
               type="number"
               min="0"
@@ -404,6 +775,15 @@ export default function Equipment() {
               onChange={handleFieldChange}
               error={fieldErrors.meter_reading}
               placeholder="0"
+              disabled={submitting}
+            />
+            <InputField
+              label="Status"
+              name="status"
+              as="select"
+              options={STATUS_OPTIONS}
+              value={form.status}
+              onChange={handleFieldChange}
               disabled={submitting}
             />
           </div>

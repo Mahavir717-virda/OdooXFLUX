@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Ban,
   ClipboardList,
@@ -12,7 +13,6 @@ import Button from '../components/Button';
 import DataTable from '../components/DataTable';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
-import StatusBadge from '../components/StatusBadge';
 import ActionMenu from '../components/ActionMenu';
 import BookingFormModal from '../components/BookingFormModal';
 import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
@@ -20,6 +20,7 @@ import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
 import { bookingsApi, farmersApi, villagesApi } from '../services/api';
+import '../components/Bookings.css';
 
 const STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending' },
@@ -28,6 +29,11 @@ const STATUS_OPTIONS = [
   { value: 'in_progress', label: 'In Progress' },
   { value: 'completed', label: 'Completed' },
   { value: 'cancelled', label: 'Cancelled' },
+];
+
+const PRIORITY_OPTIONS = [
+  { value: 'priority', label: 'Priority Approved' },
+  { value: 'standard', label: 'Standard Queue' },
 ];
 
 function getId(item) {
@@ -46,9 +52,37 @@ function formatDateOnly(value) {
   return `${y}-${m}-${day}`;
 }
 
+function formatDateTimeIST(value) {
+  if (!value) return '—';
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return String(value);
+  return dt.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function BookingStatus({ status }) {
+  const key = String(status || 'pending').toLowerCase().replace(/\s+/g, '_');
+  return (
+    <span className="bk-status">
+      <span className={`bk-dot bk-dot--${key}`} aria-hidden="true" />
+      <span>{formatLabel(key)}</span>
+    </span>
+  );
+}
+
 export default function Bookings() {
   const { role } = useAuth();
   const canManageBookings = role === ROLES.ADMIN || role === ROLES.MANAGER;
+  const canCreateBooking = canManageBookings || role === ROLES.FARMER;
+  const canOpenSchedule = canManageBookings || role === ROLES.OPERATOR;
+
+  const [allBookings, setAllBookings] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [farmers, setFarmers] = useState([]);
   const [villages, setVillages] = useState([]);
@@ -56,25 +90,32 @@ export default function Bookings() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Filters
+  // Filters (village, equipment_type, status are passed to backend API)
   const [search, setSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [villageFilter, setVillageFilter] = useState('');
   const [equipmentFilter, setEquipmentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
 
-  // Modals
+  // Create / Edit modal
   const [formOpen, setFormOpen] = useState(false);
   const [editingBooking, setEditingBooking] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // Details modal (loads full booking + live assignments from GET /bookings/:id)
   const [viewingBooking, setViewingBooking] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+
+  // Cancel modal
   const [cancellingBooking, setCancellingBooking] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
+  // Bulk group booking modal (admin/manager only)
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkFarmerIds, setBulkFarmerIds] = useState([]);
   const [bulkForm, setBulkForm] = useState({
@@ -88,18 +129,28 @@ export default function Bookings() {
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkError, setBulkError] = useState('');
 
+  const serverParams = useMemo(() => {
+    const p = {};
+    if (villageFilter) p.village_id = villageFilter;
+    if (equipmentFilter) p.equipment_type = equipmentFilter;
+    if (statusFilter) p.status = statusFilter;
+    return Object.keys(p).length ? p : undefined;
+  }, [villageFilter, equipmentFilter, statusFilter]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [bookingList, farmerList, villageList] = await Promise.all([
+      const [unfilteredList, filteredList, farmerList, villageList] = await Promise.all([
         bookingsApi.list(),
+        serverParams ? bookingsApi.list(serverParams) : Promise.resolve(null),
         canManageBookings || role === ROLES.FARMER
           ? farmersApi.list().catch(() => [])
           : Promise.resolve([]),
         villagesApi.list().catch(() => []),
       ]);
-      setBookings(bookingList);
+      setAllBookings(unfilteredList);
+      setBookings(filteredList ?? unfilteredList);
       setFarmers(farmerList);
       setVillages(villageList);
     } catch (err) {
@@ -108,62 +159,72 @@ export default function Bookings() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [serverParams, canManageBookings, role]);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      bookingsApi.list(),
-      canManageBookings || role === ROLES.FARMER
-        ? farmersApi.list().catch(() => [])
-        : Promise.resolve([]),
-      villagesApi.list().catch(() => []),
-    ])
-      .then(([bookingList, farmerList, villageList]) => {
-        if (!active) return;
-        setBookings(bookingList);
-        setFarmers(farmerList);
-        setVillages(villageList);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err?.message || 'Failed to load bookings.');
-        setBookings([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    const timer = setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadData]);
 
+  // Booking summary counts reconciled from unfiltered live bookings
+  const summary = useMemo(() => {
+    const counts = {
+      pending: 0,
+      assigned: 0,
+      in_progress: 0,
+      completed: 0,
+      cancelled: 0,
+    };
+    for (const b of allBookings) {
+      const s = String(b.status || '').toLowerCase();
+      if (s === 'pending' || s === 'confirmed') counts.pending += 1;
+      else if (s === 'assigned') counts.assigned += 1;
+      else if (s === 'in_progress') counts.in_progress += 1;
+      else if (s === 'completed') counts.completed += 1;
+      else if (s === 'cancelled') counts.cancelled += 1;
+    }
+    return counts;
+  }, [allBookings]);
+
+  // Client-side refinements not exposed as query params on GET /api/v1/bookings
   const filteredBookings = useMemo(() => {
     const query = search.trim().toLowerCase();
     return bookings.filter((b) => {
-      const vId = String(b.village_id ?? b.village?.id ?? '');
-      const eqType = String(b.equipment_type || b.equipmentType || '').toLowerCase();
-      const status = String(b.status || '').toLowerCase();
       const reqDate = b.requested_date ? formatDateOnly(b.requested_date) : '';
-
-      if (villageFilter && vId !== villageFilter) return false;
-      if (equipmentFilter && eqType !== equipmentFilter.toLowerCase()) return false;
-      if (statusFilter && status !== statusFilter.toLowerCase()) return false;
       if (fromDate && reqDate && reqDate < fromDate) return false;
       if (toDate && reqDate && reqDate > toDate) return false;
+      if (priorityFilter === 'priority' && !b.priority_approved) return false;
+      if (priorityFilter === 'standard' && b.priority_approved) return false;
 
       if (!query) return true;
       const bookingCode = String(b.booking_code || b.booking_number || getId(b) || '').toLowerCase();
       const farmerName = String(b.farmer_name || b.farmer?.name || '').toLowerCase();
+      const farmerPhone = String(b.farmer_phone || b.farmer?.phone || '').toLowerCase();
       const villageName = String(b.village_name || b.village?.name || '').toLowerCase();
       return (
         bookingCode.includes(query) ||
         farmerName.includes(query) ||
-        villageName.includes(query) ||
-        eqType.includes(query)
+        farmerPhone.includes(query) ||
+        villageName.includes(query)
       );
     });
-  }, [bookings, search, fromDate, toDate, villageFilter, equipmentFilter, statusFilter]);
+  }, [bookings, search, fromDate, toDate, priorityFilter]);
+
+  const openDetails = async (row) => {
+    setViewingBooking(row);
+    setDetailError('');
+    setDetailLoading(true);
+    try {
+      const full = await bookingsApi.getById(getId(row));
+      if (full) setViewingBooking(full);
+    } catch (err) {
+      setDetailError(err?.message || 'Failed to load full booking details.');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   const handleSaveBooking = async (payload) => {
     setSubmitting(true);
@@ -202,6 +263,7 @@ export default function Bookings() {
       });
       setSuccess('Booking cancelled.');
       setCancellingBooking(null);
+      setViewingBooking(null);
       setCancelReason('');
       await loadData();
     } catch (err) {
@@ -243,6 +305,7 @@ export default function Bookings() {
     setVillageFilter('');
     setEquipmentFilter('');
     setStatusFilter('');
+    setPriorityFilter('');
   };
 
   const villageOptions = villages.map((v) => ({
@@ -250,16 +313,33 @@ export default function Bookings() {
     label: v.district ? `${v.name} (${v.district})` : v.name,
   }));
 
+  const hasFilters = Boolean(
+    search || fromDate || toDate || villageFilter || equipmentFilter || statusFilter || priorityFilter
+  );
+
   const columns = [
     {
       key: 'id',
       label: 'Booking ID',
-      render: (row) => row.booking_code || row.booking_number || `#${getId(row)}`,
+      render: (row) => (
+        <button
+          type="button"
+          className="bk-id-btn"
+          onClick={() => openDetails(row)}
+        >
+          {row.booking_code || row.booking_number || `#${getId(row)}`}
+        </button>
+      ),
     },
     {
       key: 'farmer',
       label: 'Farmer',
-      render: (row) => row.farmer_name || row.farmer?.name || '—',
+      render: (row) => (
+        <div className="bk-farmer-cell">
+          <span className="bk-farmer-name">{row.farmer_name || row.farmer?.name || '—'}</span>
+          {row.farmer_phone && <span className="bk-meta-sub">{row.farmer_phone}</span>}
+        </div>
+      ),
     },
     {
       key: 'village',
@@ -272,26 +352,51 @@ export default function Bookings() {
       render: (row) => formatLabel(row.equipment_type || row.equipmentType),
     },
     {
-      key: 'crop',
-      label: 'Crop',
-      render: (row) =>
-        row.crop ? row.crop.charAt(0).toUpperCase() + row.crop.slice(1) : '—',
+      key: 'requested_date',
+      label: 'Booking Date',
+      render: (row) => (
+        <span className="bk-num">
+          {row.requested_date ? formatDateOnly(row.requested_date) : '—'}
+        </span>
+      ),
     },
     {
       key: 'area_acres',
       label: 'Area (Acres)',
-      render: (row) => row.area_acres ?? row.area ?? '—',
+      render: (row) => (
+        <span className="bk-num">{row.area_acres ?? row.area ?? '—'}</span>
+      ),
     },
     {
-      key: 'requested_date',
-      label: 'Requested Date',
-      render: (row) =>
-        row.requested_date ? formatDateOnly(row.requested_date) : '—',
+      key: 'priority',
+      label: 'Priority',
+      render: (row) => (
+        <div className="bk-priority-stack">
+          {row.priority_approved ? (
+            <>
+              <span className="bk-priority-flag">
+                <span className="bk-dot bk-dot--priority" aria-hidden="true" />
+                Priority
+              </span>
+              {row.priority_reason && (
+                <span className="bk-meta-sub">{row.priority_reason}</span>
+              )}
+            </>
+          ) : (
+            <span className="bk-priority-std">Standard</span>
+          )}
+          {(row.approved_group_rate || row.group_rate) && (
+            <span className="bk-meta-sub">
+              Group: ₹{row.approved_group_rate ?? row.group_rate}
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'status',
       label: 'Status',
-      render: (row) => <StatusBadge status={row.status || 'Pending'} />,
+      render: (row) => <BookingStatus status={row.status} />,
     },
     {
       key: 'actions',
@@ -299,14 +404,15 @@ export default function Bookings() {
       render: (row) => {
         const isCancelled = String(row.status || '').toLowerCase() === 'cancelled';
         const isCompleted = String(row.status || '').toLowerCase() === 'completed';
+        const canModify = (canManageBookings || role === ROLES.FARMER) && !isCancelled && !isCompleted;
         const items = [
           {
             label: 'View Details',
             icon: Eye,
-            onClick: () => setViewingBooking(row),
+            onClick: () => openDetails(row),
           },
         ];
-        if (!isCancelled && !isCompleted) {
+        if (canModify) {
           items.push(
             {
               label: 'Edit Booking',
@@ -334,11 +440,18 @@ export default function Bookings() {
     },
   ];
 
+  const viewingStatus = String(viewingBooking?.status || '').toLowerCase();
+  const canModifyViewing =
+    viewingBooking &&
+    (canManageBookings || role === ROLES.FARMER) &&
+    viewingStatus !== 'cancelled' &&
+    viewingStatus !== 'completed';
+
   return (
-    <div className="page">
+    <div className="bk-page">
       <PageHeader
         title="Bookings"
-        description="Manage farmer rental requests, crops, sources, and scheduling queue."
+        description="Manage equipment rental requests, priority approvals, group bookings, and assignments."
         actions={
           <>
             <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
@@ -356,17 +469,19 @@ export default function Bookings() {
                 Bulk Group Booking
               </Button>
             )}
-            <Button
-              variant="primary"
-              icon={Plus}
-              onClick={() => {
-                setEditingBooking(null);
-                setFormError('');
-                setFormOpen(true);
-              }}
-            >
-              Create Booking
-            </Button>
+            {canCreateBooking && (
+              <Button
+                variant="primary"
+                icon={Plus}
+                onClick={() => {
+                  setEditingBooking(null);
+                  setFormError('');
+                  setFormOpen(true);
+                }}
+              >
+                Create Booking
+              </Button>
+            )}
           </>
         }
       />
@@ -374,30 +489,64 @@ export default function Bookings() {
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadData} />}
 
-      <section className="card">
-        <div className="card-header">
-          <div className="filter-bar" style={{ width: '100%' }}>
+      {/* Compact Booking Summary Strip */}
+      <section className="bk-summary-strip" aria-label="Booking Overview">
+        <div className="bk-summary-cell">
+          <span className="bk-summary-label">Pending</span>
+          <strong className="bk-summary-num bk-summary-num--pending">
+            {loading ? '—' : summary.pending}
+          </strong>
+        </div>
+        <div className="bk-summary-cell">
+          <span className="bk-summary-label">Assigned</span>
+          <strong className="bk-summary-num bk-summary-num--assigned">
+            {loading ? '—' : summary.assigned}
+          </strong>
+        </div>
+        <div className="bk-summary-cell">
+          <span className="bk-summary-label">In Progress</span>
+          <strong className="bk-summary-num bk-summary-num--progress">
+            {loading ? '—' : summary.in_progress}
+          </strong>
+        </div>
+        <div className="bk-summary-cell">
+          <span className="bk-summary-label">Completed</span>
+          <strong className="bk-summary-num bk-summary-num--completed">
+            {loading ? '—' : summary.completed}
+          </strong>
+        </div>
+        <div className="bk-summary-cell">
+          <span className="bk-summary-label">Cancelled</span>
+          <strong className="bk-summary-num bk-summary-num--cancelled">
+            {loading ? '—' : summary.cancelled}
+          </strong>
+        </div>
+      </section>
+
+      {/* Booking Management Table */}
+      <section className="bk-panel" aria-label="Booking Management Table">
+        <div className="bk-panel-head">
+          <div>
+            <h3 className="bk-panel-title">All Bookings</h3>
+            <p className="bk-panel-subtitle">
+              Click any booking ID to inspect farmer info, priority details, and assignment status
+            </p>
+          </div>
+          <span className="bk-panel-count">
+            {filteredBookings.length} of {allBookings.length} bookings
+          </span>
+        </div>
+
+        <div className="bk-filters">
+          <div className="bk-filter-search">
             <InputField
               name="searchBooking"
-              placeholder="Search booking ID, farmer, or village..."
-              className="filter-search"
+              placeholder="Search farmer name, phone, ID, or village..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <InputField
-              name="fromDate"
-              type="date"
-              aria-label="From date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-            />
-            <InputField
-              name="toDate"
-              type="date"
-              aria-label="To date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-            />
+          </div>
+          <div className="bk-filter-select">
             <InputField
               name="villageFilter"
               as="select"
@@ -406,6 +555,8 @@ export default function Bookings() {
               value={villageFilter}
               onChange={(e) => setVillageFilter(e.target.value)}
             />
+          </div>
+          <div className="bk-filter-select">
             <InputField
               name="equipmentFilter"
               as="select"
@@ -414,6 +565,8 @@ export default function Bookings() {
               value={equipmentFilter}
               onChange={(e) => setEquipmentFilter(e.target.value)}
             />
+          </div>
+          <div className="bk-filter-select">
             <InputField
               name="statusFilter"
               as="select"
@@ -422,25 +575,56 @@ export default function Bookings() {
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             />
-            {(search || fromDate || toDate || villageFilter || equipmentFilter || statusFilter) && (
-              <Button variant="ghost" size="sm" onClick={clearFilters}>
-                Clear Filters
-              </Button>
-            )}
           </div>
+          <div className="bk-filter-select">
+            <InputField
+              name="priorityFilter"
+              as="select"
+              placeholder="All Priority"
+              options={PRIORITY_OPTIONS}
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+            />
+          </div>
+          <div className="bk-filter-date">
+            <InputField
+              name="fromDate"
+              type="date"
+              aria-label="Requested from date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+          </div>
+          <div className="bk-filter-date">
+            <InputField
+              name="toDate"
+              type="date"
+              aria-label="Requested to date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          </div>
+          {hasFilters && (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              Clear
+            </Button>
+          )}
         </div>
-        <DataTable
-          columns={columns}
-          rows={filteredBookings}
-          loading={loading}
-          emptyIcon={ClipboardList}
-          emptyTitle="No bookings found"
-          emptyDescription={
-            search || fromDate || toDate || villageFilter || equipmentFilter || statusFilter
-              ? 'No bookings match your current filters.'
-              : 'Click "Create Booking" to log a new equipment rental request.'
-          }
-        />
+
+        <div className="bk-table-scroll">
+          <DataTable
+            columns={columns}
+            rows={filteredBookings}
+            loading={loading}
+            emptyIcon={ClipboardList}
+            emptyTitle="No bookings found"
+            emptyDescription={
+              hasFilters
+                ? 'No bookings match your current filters.'
+                : 'Click "Create Booking" to log a new equipment rental request.'
+            }
+          />
+        </div>
       </section>
 
       <BookingFormModal
@@ -458,110 +642,197 @@ export default function Bookings() {
         onSubmit={handleSaveBooking}
       />
 
+      {/* Booking Details Modal */}
       <Modal
         isOpen={Boolean(viewingBooking)}
         title="Booking Details"
         subtitle={
           viewingBooking
-            ? viewingBooking.booking_code || viewingBooking.booking_number || `ID #${getId(viewingBooking)}`
+            ? viewingBooking.booking_code ||
+              viewingBooking.booking_number ||
+              `Booking #${getId(viewingBooking)}`
             : undefined
         }
+        size="lg"
         onClose={() => setViewingBooking(null)}
         footer={
-          <Button variant="outline" onClick={() => setViewingBooking(null)}>
-            Close
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => setViewingBooking(null)}>
+              Close
+            </Button>
+            {canModifyViewing && (
+              <>
+                <Button
+                  variant="secondary"
+                  icon={Pencil}
+                  onClick={() => {
+                    const target = viewingBooking;
+                    setViewingBooking(null);
+                    setEditingBooking(target);
+                    setFormError('');
+                    setFormOpen(true);
+                  }}
+                >
+                  Edit Booking
+                </Button>
+                <Button
+                  variant="danger"
+                  icon={Ban}
+                  onClick={() => {
+                    setCancellingBooking(viewingBooking);
+                    setCancelReason('');
+                  }}
+                >
+                  Cancel Booking
+                </Button>
+              </>
+            )}
+          </>
         }
       >
         {viewingBooking && (
-          <div className="detail-grid">
-            <div className="detail-item">
-              <span className="detail-label">Farmer</span>
-              <span className="detail-value">
-                {viewingBooking.farmer_name || viewingBooking.farmer?.name || '—'}
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Village</span>
-              <span className="detail-value">
-                {viewingBooking.village_name || viewingBooking.village?.name || '—'}
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Equipment Type</span>
-              <span className="detail-value">
-                {viewingBooking.equipment_type || viewingBooking.equipmentType || '—'}
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Crop & Area</span>
-              <span className="detail-value">
-                {viewingBooking.crop || '—'} &middot;{' '}
-                {viewingBooking.area_acres ?? viewingBooking.area ?? '—'} acres
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Requested Date</span>
-              <span className="detail-value">
-                {viewingBooking.requested_date
-                  ? String(viewingBooking.requested_date).slice(0, 10)
-                  : '—'}
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Status</span>
-              <span className="detail-value">
-                <StatusBadge status={viewingBooking.status || 'Pending'} />
-              </span>
-            </div>
-            <div className="detail-item">
-              <span className="detail-label">Queue / Priority</span>
-              <span className="detail-value">
-                {viewingBooking.queue_position ?? viewingBooking.booking_order
-                  ? `#${viewingBooking.queue_position ?? viewingBooking.booking_order}`
-                  : '—'}
-                {viewingBooking.priority_label || viewingBooking.priority
-                  ? ` · ${viewingBooking.priority_label || viewingBooking.priority}`
-                  : ''}
-              </span>
-            </div>
-            {(viewingBooking.approved_group_rate || viewingBooking.group_rate) && (
-              <div className="detail-item">
-                <span className="detail-label">Approved Group Rate</span>
-                <span className="detail-value">
-                  ₹{viewingBooking.approved_group_rate ?? viewingBooking.group_rate}
-                </span>
+          <>
+            {detailError && (
+              <div style={{ marginBottom: 12 }}>
+                <ErrorBanner message={detailError} />
               </div>
             )}
-            {viewingBooking.voice_note_url && (
-              <div className="detail-item detail-item-full">
-                <span className="detail-label">Voice Note</span>
-                <span className="detail-value">
+
+            <div className="bk-detail-grid">
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Farmer</span>
+                <span className="bk-detail-value">
+                  {viewingBooking.farmer_name || viewingBooking.farmer?.name || '—'}
+                </span>
+                {viewingBooking.farmer_phone && (
+                  <span className="bk-meta-sub">{viewingBooking.farmer_phone}</span>
+                )}
+              </div>
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Village</span>
+                <span className="bk-detail-value">
+                  {viewingBooking.village_name || viewingBooking.village?.name || '—'}
+                </span>
+              </div>
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Requested Equipment</span>
+                <span className="bk-detail-value">
+                  {formatLabel(viewingBooking.equipment_type || viewingBooking.equipmentType)}
+                </span>
+              </div>
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Requested Date</span>
+                <span className="bk-detail-value bk-num">
+                  {viewingBooking.requested_date
+                    ? formatDateOnly(viewingBooking.requested_date)
+                    : '—'}
+                </span>
+              </div>
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Land Area</span>
+                <span className="bk-detail-value bk-num">
+                  {viewingBooking.area_acres ?? viewingBooking.area ?? '—'} acres
+                </span>
+              </div>
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Crop</span>
+                <span className="bk-detail-value">
+                  {viewingBooking.crop ? formatLabel(viewingBooking.crop) : '—'}
+                </span>
+              </div>
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Status</span>
+                <BookingStatus status={viewingBooking.status} />
+              </div>
+              <div className="bk-detail-item">
+                <span className="bk-detail-label">Priority</span>
+                <span className="bk-detail-value">
+                  {viewingBooking.priority_approved
+                    ? `Priority Approved${viewingBooking.priority_reason ? ` — ${viewingBooking.priority_reason}` : ''}`
+                    : 'Standard queue'}
+                </span>
+              </div>
+              {(viewingBooking.approved_group_rate ||
+                viewingBooking.applicable_rate_override) && (
+                <div className="bk-detail-item bk-detail-full">
+                  <span className="bk-detail-label">Group Booking Rate</span>
+                  <span className="bk-detail-value">
+                    {viewingBooking.applicable_rate_override?.group_name
+                      ? `${viewingBooking.applicable_rate_override.group_name}: `
+                      : ''}
+                    ₹
+                    {viewingBooking.approved_group_rate ??
+                      viewingBooking.applicable_rate_override?.special_rate}
+                  </span>
+                </div>
+              )}
+              {viewingBooking.voice_note_url && (
+                <div className="bk-detail-item bk-detail-full">
+                  <span className="bk-detail-label">Voice Note</span>
                   <a
                     href={viewingBooking.voice_note_url}
                     target="_blank"
                     rel="noreferrer"
-                    style={{ color: 'var(--color-primary)', textDecoration: 'underline' }}
+                    className="bk-inline-link"
                   >
                     Open voice note
                   </a>
-                </span>
+                </div>
+              )}
+              {viewingBooking.confirmation_message_hi && (
+                <div className="bk-detail-item bk-detail-full">
+                  <span className="bk-detail-label">Hindi Confirmation</span>
+                  <span className="bk-detail-value">
+                    {viewingBooking.confirmation_message_hi}
+                  </span>
+                </div>
+              )}
+              <div className="bk-detail-item bk-detail-full">
+                <span className="bk-detail-label">Notes</span>
+                <span className="bk-detail-value">{viewingBooking.notes || '—'}</span>
               </div>
-            )}
-            {viewingBooking.confirmation_message_hi && (
-              <div className="detail-item detail-item-full">
-                <span className="detail-label">Hindi Confirmation</span>
-                <span className="detail-value">{viewingBooking.confirmation_message_hi}</span>
-              </div>
-            )}
-            <div className="detail-item detail-item-full">
-              <span className="detail-label">Notes</span>
-              <span className="detail-value">{viewingBooking.notes || '—'}</span>
             </div>
-          </div>
+
+            <div className="bk-detail-section">
+              <h4 className="bk-detail-section-title">Assigned Equipment & Operator</h4>
+              {detailLoading ? (
+                <span className="bk-meta-sub">Loading assignment details...</span>
+              ) : Array.isArray(viewingBooking.assignments) &&
+                viewingBooking.assignments.length > 0 ? (
+                viewingBooking.assignments.map((a) => (
+                  <div className="bk-assignment-item" key={a.id}>
+                    <div className="bk-farmer-cell">
+                      <span className="bk-farmer-name">
+                        {a.equipment_name || formatLabel(a.equipment_type)}
+                      </span>
+                      <span className="bk-meta-sub">
+                        Operator: {a.operator_name || 'Unassigned'} &middot;{' '}
+                        {formatDateTimeIST(a.start_time)} – {formatDateTimeIST(a.end_time)}
+                      </span>
+                    </div>
+                    <BookingStatus status={a.status} />
+                  </div>
+                ))
+              ) : (
+                <span className="bk-meta-sub">No machine assigned to this booking yet.</span>
+              )}
+            </div>
+
+            <div className="bk-detail-links">
+              {canOpenSchedule && (
+                <Link to="/scheduling" className="bk-inline-link">
+                  Open Schedule
+                </Link>
+              )}
+              <Link to="/work-tracking" className="bk-inline-link">
+                Open Work Details
+              </Link>
+            </div>
+          </>
         )}
       </Modal>
 
+      {/* Cancel Modal */}
       <Modal
         isOpen={Boolean(cancellingBooking)}
         title="Cancel Booking"
@@ -597,10 +868,11 @@ export default function Bookings() {
         />
       </Modal>
 
+      {/* Bulk Group Booking Modal (Admin / Manager only) */}
       <Modal
         isOpen={bulkOpen}
         title="Bulk Group Booking"
-        subtitle="Create identical bookings for multiple farmers at once (e.g. sarpanch / village group)."
+        subtitle="Create identical bookings for multiple farmers at once."
         onClose={() => !bulkSaving && setBulkOpen(false)}
         footer={
           <>
@@ -622,12 +894,26 @@ export default function Bookings() {
           <div className="form-grid">
             <div className="form-field" style={{ gridColumn: '1 / -1' }}>
               <span className="form-label">Select Farmers *</span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, maxHeight: 120, overflowY: 'auto', padding: 8, border: '1px solid var(--color-border)', borderRadius: 8 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  maxHeight: 120,
+                  overflowY: 'auto',
+                  padding: 8,
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 8,
+                }}
+              >
                 {farmers.map((f) => {
                   const fid = String(getId(f));
                   const checked = bulkFarmerIds.includes(fid);
                   return (
-                    <label key={fid} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                    <label
+                      key={fid}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}
+                    >
                       <input
                         type="checkbox"
                         checked={checked}

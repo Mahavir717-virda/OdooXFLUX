@@ -48,15 +48,21 @@ export async function getOperatorPoolSummary({ date } = {}) {
   };
 }
 
-export async function getFleetSummary({ date } = {}) {
+export async function getFleetSummary({ date, include_tools } = {}) {
   const filterDate = date || null;
+  const includeTools = String(include_tools || '').toLowerCase() === 'true';
   const r = await pool.query(
     `WITH categories(equipment_type, label, sort_order) AS (
-       VALUES
-         ('tractor', 'Tractor + Rotavator', 1),
-         ('seed_drill', 'Seed Drill', 2),
-         ('combine_harvester', 'Combine Harvester', 3),
-         ('straw_reaper', 'Straw Reaper', 4)
+       SELECT * FROM (
+         VALUES
+           ('tractor', 'Tractor + Rotavator', 1),
+           ('seed_drill', 'Seed Drill', 2),
+           ('combine_harvester', 'Combine Harvester', 3),
+           ('straw_reaper', 'Straw Reaper', 4),
+           ('sprayer', 'Battery Sprayers', 5),
+           ('water_pump', 'Water Pumps', 6)
+       ) AS t(equipment_type, label, sort_order)
+       WHERE $2::boolean = TRUE OR t.equipment_type IN ('tractor', 'seed_drill', 'combine_harvester', 'straw_reaper')
      ),
      eq_state AS (
        SELECT e.id,
@@ -85,7 +91,7 @@ export async function getFleetSummary({ date } = {}) {
               END AS live_state
        FROM equipment e
        WHERE e.status <> 'retired'
-         AND e.equipment_type IN ('tractor', 'seed_drill', 'combine_harvester', 'straw_reaper')
+         AND ($2::boolean = TRUE OR e.equipment_type IN ('tractor', 'seed_drill', 'combine_harvester', 'straw_reaper'))
      )
      SELECT c.equipment_type,
             c.label,
@@ -97,7 +103,7 @@ export async function getFleetSummary({ date } = {}) {
      LEFT JOIN eq_state e ON e.equipment_type = c.equipment_type
      GROUP BY c.equipment_type, c.label, c.sort_order
      ORDER BY c.sort_order`,
-    [filterDate]
+    [filterDate, includeTools]
   );
   return r.rows;
 }
@@ -489,6 +495,7 @@ export async function getAssignments({ date, equipment_id, operator_id, booking_
             fu.name AS farmer_name,
             v.name AS village_name,
             e.name AS equipment_name,
+            e.code AS equipment_code,
             u.name AS operator_name
      FROM booking_assignments ba
      JOIN bookings b ON b.id = ba.booking_id

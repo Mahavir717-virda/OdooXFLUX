@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import Modal from './Modal';
 import Button from './Button';
 import { ErrorBanner } from './StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
+import { schedulingApi } from '../services/api';
 
 import tractorImg from '../../../Images/Tractor + harvester.webp';
 import seedDrillImg from '../../../Images/Seed Drill.jpg';
@@ -133,6 +134,43 @@ function WizardContent({
       : todayIST
   );
   const [notes, setNotes] = useState(() => editingBooking?.notes || '');
+  const [availabilityMap, setAvailabilityMap] = useState({});
+  const [availLoading, setAvailLoading] = useState(true);
+  const [availError, setAvailError] = useState('');
+
+  // Load live equipment availability counts (including tools) for the selected date
+  useEffect(() => {
+    let active = true;
+    const targetDate = requestedDate || todayIST;
+    schedulingApi
+      .getFleetSummary({
+        date: targetDate,
+        include_tools: true,
+      })
+      .then((rows) => {
+        if (!active) return;
+        const map = {};
+        for (const r of Array.isArray(rows) ? rows : []) {
+          if (r?.equipment_type) {
+            map[String(r.equipment_type).toLowerCase()] = r;
+          }
+        }
+        setAvailabilityMap(map);
+        setAvailError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error('[BookingFormModal] fleet-summary error:', err);
+        setAvailabilityMap({});
+        setAvailError(err?.message || 'Could not load live availability counts.');
+      })
+      .finally(() => {
+        if (active) setAvailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestedDate, todayIST]);
 
   const convertedAcres = useMemo(() => {
     const val = Number(areaValue);
@@ -142,7 +180,54 @@ function WizardContent({
       : Number(val.toFixed(2));
   }, [areaUnit, areaValue]);
 
+  const originalTypes = useMemo(() => {
+    if (editingBooking?.rental_items?.length) {
+      return editingBooking.rental_items.map((item) =>
+        String(item.equipment_type).toLowerCase()
+      );
+    }
+    if (editingBooking?.equipment_type) {
+      return [String(editingBooking.equipment_type).toLowerCase()];
+    }
+    return [];
+  }, [editingBooking]);
+  const originalDate = editingBooking?.requested_date
+    ? String(editingBooking.requested_date).slice(0, 10)
+    : '';
+
+  const isUnavailableForType = (type) => {
+    const stats = availabilityMap[type];
+    return Boolean(stats) && Number(stats.available ?? 0) <= 0;
+  };
+
+  const getBlockedSelectedLabels = () => {
+    if (!isFarmer) return [];
+    const targetDate = requestedDate || todayIST;
+    return selectedRentals
+      .filter((t) => {
+        const keptSameEditingItem =
+          Boolean(editingBooking) &&
+          originalTypes.includes(t) &&
+          targetDate === originalDate;
+        return !keptSameEditingItem && isUnavailableForType(t);
+      })
+      .map((t) => RENTAL_OPTIONS.find((opt) => opt.equipment_type === t)?.label || t);
+  };
+
   const toggleRental = (type) => {
+    const alreadySelected = selectedRentals.includes(type);
+    const targetDate = requestedDate || todayIST;
+    const keptSameEditingItem =
+      Boolean(editingBooking) &&
+      originalTypes.includes(type) &&
+      targetDate === originalDate;
+
+    if (isFarmer && !alreadySelected && !keptSameEditingItem && isUnavailableForType(type)) {
+      const label = RENTAL_OPTIONS.find((opt) => opt.equipment_type === type)?.label || type;
+      setStepError(`${label} is not available on ${targetDate}. Please choose another equipment or date.`);
+      return;
+    }
+
     setStepError('');
     if (onClearError) onClearError();
     setSelectedRentals((prev) =>
@@ -154,6 +239,10 @@ function WizardContent({
     if (s === 0) {
       if (!isFarmer && !farmerId) return 'Please select a farmer.';
       if (selectedRentals.length === 0) return 'Please select at least one rental option.';
+      const blocked = getBlockedSelectedLabels();
+      if (blocked.length > 0) {
+        return `${blocked.join(', ')} ${blocked.length > 1 ? 'are' : 'is'} not available on ${requestedDate || todayIST}. Please deselect ${blocked.length > 1 ? 'them' : 'it'} to continue.`;
+      }
     }
     if (s === 1) {
       const val = Number(areaValue);
@@ -171,6 +260,10 @@ function WizardContent({
       if (!requestedDate) return 'Please select a requested date.';
       if (requestedDate < todayIST) {
         return `Past dates are not allowed. Choose ${todayIST} or later.`;
+      }
+      const blocked = getBlockedSelectedLabels();
+      if (blocked.length > 0) {
+        return `${blocked.join(', ')} ${blocked.length > 1 ? 'are' : 'is'} not available on ${requestedDate}. Please choose another date or change your rental selection.`;
       }
     }
     return '';
@@ -313,21 +406,42 @@ function WizardContent({
             <span className="bw-count-badge">{selectedRentals.length} selected</span>
           </div>
 
+          {availError && (
+            <div style={{ marginBottom: 10 }}>
+              <ErrorBanner message={availError} />
+            </div>
+          )}
+
           <div className="bw-rental-grid">
             {RENTAL_OPTIONS.map((item) => {
               const selected = selectedRentals.includes(item.equipment_type);
+              const stats = availabilityMap[item.equipment_type];
+              const availCount = stats ? Number(stats.available ?? 0) : null;
+              const totalCount = stats ? Number(stats.total ?? 0) : null;
+              const noneAvailable = Boolean(stats) && availCount <= 0;
+              const keptSameEditingItem =
+                Boolean(editingBooking) &&
+                originalTypes.includes(item.equipment_type) &&
+                (requestedDate || todayIST) === originalDate;
+              const adjustedAvail =
+                stats && selected && !keptSameEditingItem
+                  ? Math.max(0, availCount - 1)
+                  : availCount;
+              const isDisabled = isFarmer && noneAvailable && !selected && !keptSameEditingItem;
               return (
                 <button
                   type="button"
                   key={item.equipment_type}
                   onClick={() => toggleRental(item.equipment_type)}
-                  className={`bw-rental-card${selected ? ' bw-rental-card--selected' : ''}`}
+                  disabled={isDisabled}
+                  aria-disabled={isDisabled}
+                  className={`bw-rental-card${selected ? ' bw-rental-card--selected' : ''}${isDisabled ? ' bw-rental-card--disabled' : ''}`}
                 >
+                  <span className="bw-check">
+                    <Check size={12} />
+                  </span>
                   <div className="bw-rental-img-wrap">
                     <img src={item.image} alt={item.label} className="bw-rental-img" />
-                    <span className="bw-check">
-                      <Check size={14} />
-                    </span>
                   </div>
                   <div className="bw-rental-body">
                     <p className="bw-rental-name">{item.label}</p>
@@ -335,8 +449,30 @@ function WizardContent({
                       ₹{item.rate.toLocaleString('en-IN')}{' '}
                       <span className="bw-rental-unit">/ {item.billing_unit}</span>
                     </p>
+                    <p
+                      className="bw-rental-avail"
+                      style={{
+                        color: noneAvailable && !selected
+                          ? '#8c3f31'
+                          : stats
+                          ? '#1f6f43'
+                          : 'var(--color-text-muted)',
+                      }}
+                    >
+                      {availLoading && !stats
+                        ? 'Checking availability...'
+                        : stats
+                        ? noneAvailable && !selected
+                          ? `0 / ${totalCount} available (full)`
+                          : `${adjustedAvail} / ${totalCount} available`
+                        : 'Availability unavailable'}
+                    </p>
                     <span className="bw-rental-status">
-                      {selected ? 'Selected' : 'Tap to select'}
+                      {selected
+                        ? 'Selected'
+                        : isDisabled
+                        ? 'Not available'
+                        : 'Tap to select'}
                     </span>
                   </div>
                 </button>
@@ -502,6 +638,33 @@ function WizardContent({
             <p className="bw-summary-row">
               <strong>Requested Date:</strong> {requestedDate}
             </p>
+            {selectedRentalObjects.map((r) => {
+              const stats = availabilityMap[r.equipment_type];
+              if (!stats) return null;
+              const rawAvail = Number(stats.available ?? 0);
+              const keptSameEditingItem =
+                Boolean(editingBooking) &&
+                originalTypes.includes(r.equipment_type) &&
+                (requestedDate || todayIST) === originalDate;
+              const adjustedAvail = keptSameEditingItem
+                ? rawAvail
+                : Math.max(0, rawAvail - 1);
+              const none = !keptSameEditingItem && rawAvail <= 0;
+              return (
+                <p
+                  key={r.equipment_type}
+                  className="bw-summary-row"
+                  style={{ color: none ? '#8c3f31' : '#1f6f43', fontWeight: 500 }}
+                >
+                  <strong>{r.label}:</strong> {adjustedAvail} / {stats.total} available on {requestedDate}
+                  {none
+                    ? isFarmer
+                      ? ' — not available. Please choose another date or go back to change rental.'
+                      : ' — booking will wait in queue until a machine is free.'
+                    : ''}
+                </p>
+              );
+            })}
           </div>
         </>
       )}

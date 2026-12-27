@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,15 +13,14 @@ import {
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import DataTable from '../components/DataTable';
-import DashboardCard from '../components/DashboardCard';
 import InputField from '../components/InputField';
 import Modal from '../components/Modal';
-import StatusBadge from '../components/StatusBadge';
 import ActionMenu from '../components/ActionMenu';
 import SparePartsPanel from '../components/SparePartsPanel';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
-import { formatLabel } from '../config/bookingOptions';
+import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
 import { equipmentApi, maintenanceApi, sparePartsApi } from '../services/api';
+import '../components/Maintenance.css';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -54,6 +54,30 @@ function formatEquipment(row) {
   return code ? `${name} (${code})` : name;
 }
 
+function eventLabel(row) {
+  const type = String(row.service_type || row.maintenance_type || '').toLowerCase();
+  const status = String(row.status || '').toLowerCase();
+  if (status === 'completed') return `${formatLabel(type)} completed`;
+  if (type === 'breakdown') return 'Breakdown reported';
+  if (type === 'inspection') {
+    return status === 'in_progress' ? 'Inspection started' : 'Inspection scheduled';
+  }
+  if (type === 'repair') {
+    return status === 'in_progress' ? 'Repair in progress' : 'Repair scheduled';
+  }
+  return status === 'in_progress' ? 'Service in progress' : 'Maintenance scheduled';
+}
+
+function eventTone(row) {
+  const type = String(row.service_type || row.maintenance_type || '').toLowerCase();
+  const status = String(row.status || '').toLowerCase();
+  if (status === 'completed') return 'ok';
+  if (type === 'breakdown') return 'terracotta';
+  if (status === 'in_progress' || type === 'repair') return 'amber';
+  if (type === 'inspection') return 'olive';
+  return 'amber';
+}
+
 const SERVICE_TYPES = [
   { value: 'regular_service', label: 'Regular Service' },
   { value: 'repair', label: 'Repair' },
@@ -65,6 +89,19 @@ const STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending' },
   { value: 'in_progress', label: 'In Progress' },
   { value: 'completed', label: 'Completed' },
+];
+
+const HEALTH_STATUS_FILTERS = [
+  { value: 'available', label: 'Available' },
+  { value: 'maintenance', label: 'Under Maintenance' },
+  { value: 'booked', label: 'Booked / In Use' },
+  { value: 'retired', label: 'Retired' },
+];
+
+const SERVICE_DUE_FILTERS = [
+  { value: 'due', label: 'Service Due' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'none', label: 'No Threshold Set' },
 ];
 
 const EMPTY_FORM = {
@@ -91,6 +128,11 @@ export default function Maintenance() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  // Equipment health table filters
+  const [typeFilter, setTypeFilter] = useState('');
+  const [healthStatusFilter, setHealthStatusFilter] = useState('');
+  const [serviceDueFilter, setServiceDueFilter] = useState('');
 
   // Add / Edit / Breakdown modal
   const [modalMode, setModalMode] = useState(null); // 'maintenance' | 'breakdown' | 'edit' | null
@@ -120,9 +162,9 @@ export default function Maintenance() {
     try {
       const [recList, eqList, alertData, spareList] = await Promise.all([
         maintenanceApi.list(),
-        equipmentApi.list().catch(() => []),
-        maintenanceApi.getAlerts().catch(() => ({})),
-        sparePartsApi.list().catch(() => []),
+        equipmentApi.list(),
+        maintenanceApi.getAlerts(),
+        sparePartsApi.list(),
       ]);
       setRecords(recList);
       setEquipmentList(eqList);
@@ -145,9 +187,9 @@ export default function Maintenance() {
     let active = true;
     Promise.all([
       maintenanceApi.list(),
-      equipmentApi.list().catch(() => []),
-      maintenanceApi.getAlerts().catch(() => ({})),
-      sparePartsApi.list().catch(() => []),
+      equipmentApi.list(),
+      maintenanceApi.getAlerts(),
+      sparePartsApi.list(),
     ])
       .then(([recList, eqList, alertData, spareList]) => {
         if (!active) return;
@@ -174,11 +216,12 @@ export default function Maintenance() {
     };
   }, []);
 
-  const openModal = (mode) => {
+  const openModal = (mode, prefillEquipmentId = '') => {
     setEditingRecord(null);
     setModalMode(mode);
     setForm({
       ...EMPTY_FORM,
+      equipment_id: prefillEquipmentId ? String(prefillEquipmentId) : '',
       service_type: mode === 'breakdown' ? 'breakdown' : 'regular_service',
       service_date: getTodayIST(),
     });
@@ -191,9 +234,10 @@ export default function Maintenance() {
     setModalMode('edit');
     setForm({
       equipment_id: String(row.equipment_id ?? ''),
-      service_type: String(row.service_type || row.maintenance_type || 'regular_service').toLowerCase(),
-      engine_hour_reading:
-        row.engine_hour_reading ?? row.meter_reading ?? '',
+      service_type: String(
+        row.service_type || row.maintenance_type || 'regular_service'
+      ).toLowerCase(),
+      engine_hour_reading: row.engine_hour_reading ?? row.meter_reading ?? '',
       next_service_threshold:
         row.next_service_threshold ?? row.next_service_hours ?? '',
       cost: row.cost ?? '',
@@ -244,17 +288,13 @@ export default function Maintenance() {
       equipment_id: form.equipment_id,
       maintenance_type: modalMode === 'breakdown' ? 'breakdown' : form.service_type,
       service_type: modalMode === 'breakdown' ? 'breakdown' : form.service_type,
-      engine_hour_reading:
-        form.engine_hour_reading === '' ? undefined : Number(form.engine_hour_reading),
-      next_service_threshold:
-        form.next_service_threshold === ''
-          ? undefined
-          : Number(form.next_service_threshold),
-      cost: form.cost === '' ? undefined : Number(form.cost),
+      engine_hour_reading: Number(form.engine_hour_reading),
+      next_service_threshold: Number(form.next_service_threshold),
+      cost: Number(form.cost),
       maintenance_date: form.service_date,
       service_date: form.service_date,
       status: form.status,
-      description: form.description.trim() || undefined,
+      description: form.description.trim(),
     };
 
     try {
@@ -279,8 +319,10 @@ export default function Maintenance() {
   };
 
   const openHistory = async (row) => {
-    const eqId = row.equipment_id ?? row.equipment?.id;
-    setHistoryEquipment(formatEquipment(row) !== '—' ? formatEquipment(row) : `Equipment #${eqId}`);
+    const eqId = row.equipment_id ?? row.equipment?.id ?? getId(row);
+    setHistoryEquipment(
+      formatEquipment(row) !== '—' ? formatEquipment(row) : `Equipment #${eqId}`
+    );
     setHistoryRows([]);
     setHistoryError('');
     if (!eqId) return;
@@ -295,6 +337,28 @@ export default function Maintenance() {
     }
   };
 
+  const openUsePart = async (row) => {
+    setPartModalRow(row);
+    setPartForm({ spare_part_id: '', quantity_used: '1' });
+    setPartErrors({});
+    setPartError('');
+    try {
+      setPartsList(await sparePartsApi.list());
+    } catch (err) {
+      setPartError(err?.message || 'Failed to load spare parts.');
+    }
+  };
+
+  const markCompleted = async (row) => {
+    try {
+      await maintenanceApi.update(getId(row), { status: 'completed' });
+      setSuccess('Maintenance marked completed.');
+      await loadData();
+    } catch (err) {
+      setError(err?.message || 'Failed to update status.');
+    }
+  };
+
   const handleUsePartSubmit = async (e) => {
     e.preventDefault();
     const errors = {};
@@ -303,13 +367,16 @@ export default function Maintenance() {
     if (partForm.quantity_used === '' || !Number.isFinite(qty) || qty <= 0) {
       errors.quantity_used = 'Enter a positive quantity.';
     } else {
-      const selected = partsList.find((p) => String(getId(p)) === String(partForm.spare_part_id));
+      const selected = partsList.find(
+        (p) => String(getId(p)) === String(partForm.spare_part_id)
+      );
       if (selected && qty > Number(selected.quantity ?? 0)) {
         errors.quantity_used = `Only ${selected.quantity} ${selected.unit || 'pcs'} in stock.`;
       }
     }
     setPartErrors(errors);
     if (Object.keys(errors).length > 0) return;
+
     setUsingPart(true);
     setPartError('');
     setSuccess('');
@@ -325,40 +392,211 @@ export default function Maintenance() {
     }
   };
 
-  const columns = [
+  // Build real Equipment Health rows from live equipment + maintenance + upcoming_services APIs
+  const equipmentHealthRows = useMemo(() => {
+    const latestByEq = new Map();
+    for (const r of records) {
+      const key = String(r.equipment_id);
+      const prev = latestByEq.get(key);
+      const rDate = formatLocalDate(r.service_date || r.maintenance_date);
+      const prevDate = prev ? formatLocalDate(prev.service_date || prev.maintenance_date) : '';
+      if (!prev || rDate > prevDate || (rDate === prevDate && Number(r.id) > Number(prev.id))) {
+        latestByEq.set(key, r);
+      }
+    }
+
+    const upcomingByEq = new Map();
+    for (const u of alerts.upcoming_services) {
+      const key = String(u.equipment_id);
+      if (!upcomingByEq.has(key)) upcomingByEq.set(key, u);
+    }
+
+    return equipmentList.map((eq) => {
+      const idKey = String(getId(eq));
+      const lastRec = latestByEq.get(idKey) || null;
+      const upcoming = upcomingByEq.get(idKey) || null;
+      const nextThreshold =
+        upcoming?.next_service_hours ?? lastRec?.next_service_threshold ?? null;
+      const isDue = upcoming ? Boolean(upcoming.is_due) : false;
+      const serviceState = upcoming ? (isDue ? 'due' : 'upcoming') : 'none';
+      return {
+        ...eq,
+        equipment_id: getId(eq),
+        equipment_name: eq.name,
+        equipment_code: eq.code,
+        last_maintenance_date: lastRec
+          ? formatLocalDate(lastRec.service_date || lastRec.maintenance_date)
+          : null,
+        next_service_hours: nextThreshold,
+        service_state: serviceState,
+        is_due: isDue,
+      };
+    });
+  }, [equipmentList, records, alerts.upcoming_services]);
+
+  const filteredHealthRows = useMemo(() => {
+    return equipmentHealthRows.filter((row) => {
+      if (typeFilter && String(row.equipment_type).toLowerCase() !== typeFilter) {
+        return false;
+      }
+      if (healthStatusFilter) {
+        const s = String(row.status || '').toLowerCase();
+        if (healthStatusFilter === 'booked') {
+          if (!['booked', 'in_use'].includes(s)) return false;
+        } else if (s !== healthStatusFilter) {
+          return false;
+        }
+      }
+      if (serviceDueFilter && row.service_state !== serviceDueFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [equipmentHealthRows, typeFilter, healthStatusFilter, serviceDueFilter]);
+
+  const completedCount = useMemo(
+    () => records.filter((r) => String(r.status || '').toLowerCase() === 'completed').length,
+    [records]
+  );
+
+  // Chronological timeline (newest first, strictly from real DB records)
+  const timelineRecords = useMemo(() => {
+    return [...records].sort((a, b) => {
+      const da = formatLocalDate(a.service_date || a.maintenance_date);
+      const db = formatLocalDate(b.service_date || b.maintenance_date);
+      if (db !== da) return db.localeCompare(da);
+      return Number(b.id ?? 0) - Number(a.id ?? 0);
+    });
+  }, [records]);
+
+  // Map affected bookings per equipment_id for breakdown alert cards
+  const affectedByEq = useMemo(() => {
+    const map = new Map();
+    for (const row of alerts.affected_bookings) {
+      const key = String(row.equipment_id);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(row);
+    }
+    return map;
+  }, [alerts.affected_bookings]);
+
+  const healthColumns = [
+    {
+      key: 'name',
+      label: 'Equipment',
+      render: (row) => <span className="maint-equip-name">{row.name || '—'}</span>,
+    },
+    {
+      key: 'code',
+      label: 'Asset Code',
+      render: (row) => <span className="maint-code">{row.code || '—'}</span>,
+    },
+    {
+      key: 'equipment_type',
+      label: 'Type',
+      render: (row) => formatLabel(row.equipment_type),
+    },
+    {
+      key: 'meter_reading',
+      label: 'Meter Reading',
+      render: (row) =>
+        row.meter_reading != null ? (
+          <span className="maint-num">{row.meter_reading} hrs</span>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'last_maintenance_date',
+      label: 'Last Maintenance',
+      render: (row) => (
+        <span className="maint-num">{row.last_maintenance_date || '—'}</span>
+      ),
+    },
+    {
+      key: 'next_service_hours',
+      label: 'Next Service',
+      render: (row) => {
+        if (row.next_service_hours == null) return '—';
+        return (
+          <span className="maint-status">
+            <span
+              className={`maint-dot ${row.is_due ? 'maint-dot--terracotta' : 'maint-dot--amber'}`}
+              aria-hidden="true"
+            />
+            <span className="maint-num">{row.next_service_hours} hrs</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (row) => {
+        const s = String(row.status || 'available').toLowerCase();
+        const dot =
+          s === 'maintenance'
+            ? 'maint-dot--terracotta'
+            : ['booked', 'in_use'].includes(s)
+            ? 'maint-dot--amber'
+            : s === 'retired'
+            ? ''
+            : 'maint-dot--ok';
+        return (
+          <span className="maint-status">
+            <span className={`maint-dot ${dot}`} aria-hidden="true" />
+            <span>{formatLabel(s)}</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      label: 'Actions',
+      render: (row) => (
+        <ActionMenu
+          label="Equipment maintenance actions"
+          items={[
+            {
+              label: 'Schedule Maintenance',
+              icon: Plus,
+              onClick: () => openModal('maintenance', getId(row)),
+            },
+            {
+              label: 'Report Breakdown',
+              icon: AlertTriangle,
+              variant: 'destructive',
+              onClick: () => openModal('breakdown', getId(row)),
+            },
+            { type: 'separator' },
+            {
+              label: 'Service History',
+              icon: History,
+              onClick: () => openHistory(row),
+            },
+          ]}
+        />
+      ),
+    },
+  ];
+
+  const historyColumns = [
     {
       key: 'service_date',
       label: 'Date',
       render: (row) => formatLocalDate(row.service_date || row.maintenance_date),
     },
     {
-      key: 'equipment',
-      label: 'Equipment',
-      render: (row) => formatEquipment(row),
-    },
-    {
       key: 'service_type',
-      label: 'Service Type',
+      label: 'Type',
       render: (row) => formatLabel(row.service_type || row.maintenance_type),
     },
-    {
-      key: 'description',
-      label: 'Details',
-      render: (row) => row.description || '—',
-    },
+    { key: 'description', label: 'Details', render: (row) => row.description || '—' },
     {
       key: 'engine_hour_reading',
-      label: 'Engine Hours',
+      label: 'Meter',
       render: (row) =>
         row.engine_hour_reading != null ? `${row.engine_hour_reading} hrs` : '—',
-    },
-    {
-      key: 'next_service_threshold',
-      label: 'Next Service',
-      render: (row) =>
-        row.next_service_threshold != null
-          ? `${row.next_service_threshold} hrs`
-          : '—',
     },
     {
       key: 'cost',
@@ -368,124 +606,7 @@ export default function Maintenance() {
     {
       key: 'status',
       label: 'Status',
-      render: (row) => <StatusBadge status={row.status || 'Pending'} />,
-    },
-    {
-      key: 'actions',
-      label: 'Actions',
-      render: (row) => {
-        const items = [
-          {
-            label: 'Edit',
-            icon: Pencil,
-            onClick: () => openEditModal(row),
-          },
-        ];
-        if (String(row.status || '').toLowerCase() !== 'completed') {
-          items.push({
-            label: 'Complete',
-            icon: CheckCircle2,
-            onClick: async () => {
-              try {
-                await maintenanceApi.update(getId(row), { status: 'completed' });
-                setSuccess('Maintenance marked completed.');
-                await loadData();
-              } catch (err) {
-                setError(err?.message || 'Failed to update status.');
-              }
-            },
-          });
-        }
-        items.push(
-          {
-            label: 'Use Part',
-            icon: Package,
-            onClick: async () => {
-              setPartModalRow(row);
-              setPartForm({ spare_part_id: '', quantity_used: '1' });
-              setPartErrors({});
-              setPartError('');
-              try {
-                setPartsList(await sparePartsApi.list());
-              } catch (err) {
-                setPartError(err?.message || 'Failed to load spare parts.');
-              }
-            },
-          },
-          { type: 'separator' },
-          {
-            label: 'History',
-            icon: History,
-            onClick: () => openHistory(row),
-          }
-        );
-        return <ActionMenu items={items} label="Maintenance actions" />;
-      },
-    },
-  ];
-
-  const upcomingColumns = [
-    {
-      key: 'equipment_name',
-      label: 'Equipment',
-      render: (row) => formatEquipment(row),
-    },
-    {
-      key: 'meter_reading',
-      label: 'Current Meter',
-      render: (row) => (row.meter_reading != null ? `${row.meter_reading} hrs` : '—'),
-    },
-    {
-      key: 'next_service_hours',
-      label: 'Next Service At',
-      render: (row) =>
-        row.next_service_hours != null ? `${row.next_service_hours} hrs` : '—',
-    },
-    {
-      key: 'hours_until_service',
-      label: 'Remaining',
-      render: (row) =>
-        row.hours_until_service != null
-          ? `${Number(row.hours_until_service).toFixed(1)} hrs`
-          : '—',
-    },
-    {
-      key: 'is_due',
-      label: 'Due Status',
-      render: (row) => (
-        <StatusBadge
-          status={row.is_due ? 'Service Due' : 'Upcoming'}
-          variant={row.is_due ? 'danger' : 'warning'}
-        />
-      ),
-    },
-  ];
-
-  const affectedColumns = [
-    {
-      key: 'booking',
-      label: 'Booking',
-      render: (row) => row.booking_code || `#${getId(row)}`,
-    },
-    {
-      key: 'farmer',
-      label: 'Farmer',
-      render: (row) => row.farmer_name || row.farmer?.name || '—',
-    },
-    {
-      key: 'equipment',
-      label: 'Equipment',
-      render: (row) => formatEquipment(row),
-    },
-    {
-      key: 'requested_date',
-      label: 'Requested Date',
-      render: (row) => formatLocalDate(row.requested_date),
-    },
-    {
-      key: 'status',
-      label: 'Status',
-      render: (row) => <StatusBadge status={row.status || 'Waiting'} variant="warning" />,
+      render: (row) => formatLabel(row.status || 'pending'),
     },
   ];
 
@@ -495,10 +616,10 @@ export default function Maintenance() {
   }));
 
   return (
-    <div className="page">
+    <div className="maint-page">
       <PageHeader
-        title="Maintenance & Spare Parts"
-        description="Track servicing, breakdowns, affected bookings, upcoming services, and spare parts stock."
+        title="Workshop & Maintenance"
+        description="Equipment health, breakdown alerts, chronological service activity, and spare parts stock."
         actions={
           <>
             <Button variant="outline" icon={RefreshCw} onClick={loadData} disabled={loading}>
@@ -517,32 +638,37 @@ export default function Maintenance() {
       {success && <SuccessBanner message={success} onClose={() => setSuccess('')} />}
       {error && !loading && <ErrorBanner message={error} onRetry={loadData} />}
 
-      <div className="stats-grid">
-        <DashboardCard
-          title="Under Maintenance"
-          value={alerts.under_maintenance.length}
-          helper="Machines unavailable"
-          icon={Wrench}
-        />
-        <DashboardCard
-          title="Upcoming Services"
-          value={alerts.upcoming_services.length}
-          helper="Approaching hour threshold"
-          icon={History}
-        />
-        <DashboardCard
-          title="Breakdown Alerts"
-          value={alerts.breakdowns.length}
-          helper="Open breakdown tickets"
-          icon={AlertTriangle}
-        />
-        <DashboardCard
-          title="Affected Bookings"
-          value={alerts.affected_bookings.length}
-          helper="Waiting due to breakdown"
-          icon={AlertTriangle}
-        />
-      </div>
+      {/* Compact Workshop Overview Strip */}
+      <section className="maint-summary-strip" aria-label="Workshop Overview">
+        <div className="maint-summary-cell">
+          <span className="maint-summary-label">Under Maintenance</span>
+          <strong className="maint-summary-num maint-summary-num--danger">
+            {loading ? '—' : alerts.under_maintenance.length}
+          </strong>
+          <span className="maint-summary-note">Machines unavailable</span>
+        </div>
+        <div className="maint-summary-cell">
+          <span className="maint-summary-label">Open Breakdowns</span>
+          <strong className="maint-summary-num maint-summary-num--danger">
+            {loading ? '—' : alerts.breakdowns.length}
+          </strong>
+          <span className="maint-summary-note">Unresolved breakdown reports</span>
+        </div>
+        <div className="maint-summary-cell">
+          <span className="maint-summary-label">Upcoming Services</span>
+          <strong className="maint-summary-num maint-summary-num--warn">
+            {loading ? '—' : alerts.upcoming_services.length}
+          </strong>
+          <span className="maint-summary-note">Tracked by service threshold</span>
+        </div>
+        <div className="maint-summary-cell">
+          <span className="maint-summary-label">Completed Records</span>
+          <strong className="maint-summary-num maint-summary-num--ok">
+            {loading ? '—' : completedCount}
+          </strong>
+          <span className="maint-summary-note">Logged workshop jobs</span>
+        </div>
+      </section>
 
       <div className="tabs" role="tablist">
         <button
@@ -551,7 +677,7 @@ export default function Maintenance() {
           className={`tab-btn ${activeTab === 'maintenance' ? 'active' : ''}`}
           onClick={() => setActiveTab('maintenance')}
         >
-          Maintenance & Breakdowns
+          Workshop Overview
         </button>
         <button
           type="button"
@@ -565,55 +691,256 @@ export default function Maintenance() {
 
       {activeTab === 'maintenance' ? (
         <>
-          <section className="card">
-            <div className="card-header">
+          {/* Actionable Breakdown Alerts */}
+          <section className="maint-panel" aria-label="Breakdown Alerts">
+            <div className="maint-panel-head">
               <div>
-                <h3 className="card-title">Maintenance & Breakdown Records</h3>
-                <p className="card-subtitle">Engine hours, thresholds, costs, and status</p>
+                <h3 className="maint-panel-title">Breakdown Alerts</h3>
+                <p className="maint-panel-subtitle">
+                  Open breakdowns and affected customer bookings
+                </p>
               </div>
+              <span className="maint-panel-count">
+                {alerts.breakdowns.length} open
+              </span>
             </div>
-            <DataTable
-              columns={columns}
-              rows={records}
-              loading={loading}
-              emptyIcon={Wrench}
-              emptyTitle="No maintenance records"
-              emptyDescription="Add preventive maintenance or report a breakdown to begin tracking."
-            />
+
+            {alerts.breakdowns.length === 0 ? (
+              <div className="maint-empty">
+                No open breakdown reports. All reported breakdowns are resolved.
+              </div>
+            ) : (
+              <div className="maint-alerts-list">
+                {alerts.breakdowns.map((b) => {
+                  const impacted = affectedByEq.get(String(b.equipment_id)) || [];
+                  const farmerNames = [
+                    ...new Set(impacted.map((x) => x.farmer_name).filter(Boolean)),
+                  ];
+                  return (
+                    <div className="maint-alert-row" key={getId(b)}>
+                      <div className="maint-alert-main">
+                        <div className="maint-alert-top">
+                          <span className="maint-equip-name">{b.equipment_name || '—'}</span>
+                          {b.equipment_code && (
+                            <span className="maint-code">{b.equipment_code}</span>
+                          )}
+                          <span className="maint-status">
+                            <span className="maint-dot maint-dot--terracotta" aria-hidden="true" />
+                            <span>{formatLabel(b.status || 'pending')}</span>
+                          </span>
+                        </div>
+                        <span className="maint-alert-desc">
+                          {b.description || 'No description provided.'}
+                        </span>
+                        <div className="maint-alert-meta">
+                          <span>Reported {formatLocalDate(b.service_date || b.maintenance_date)}</span>
+                          <span>
+                            Affected bookings: {impacted.length}
+                            {farmerNames.length > 0 ? ` (${farmerNames.join(', ')})` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="maint-alert-actions">
+                        {impacted.length > 0 && (
+                          <Link to="/bookings" className="maint-inline-link">
+                            View Bookings
+                          </Link>
+                        )}
+                        <ActionMenu
+                          label="Breakdown actions"
+                          items={[
+                            {
+                              label: 'Edit',
+                              icon: Pencil,
+                              onClick: () => openEditModal(b),
+                            },
+                            {
+                              label: 'Mark Completed',
+                              icon: CheckCircle2,
+                              onClick: () => markCompleted(b),
+                            },
+                            {
+                              label: 'Use Part',
+                              icon: Package,
+                              onClick: () => openUsePart(b),
+                            },
+                            { type: 'separator' },
+                            {
+                              label: 'Service History',
+                              icon: History,
+                              onClick: () => openHistory(b),
+                            },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
-          <section className="card">
-            <div className="card-header">
+          {/* Equipment Health Table + Filters */}
+          <section className="maint-panel" aria-label="Equipment Health">
+            <div className="maint-panel-head">
               <div>
-                <h3 className="card-title">Upcoming Services</h3>
-                <p className="card-subtitle">Calculated from DB meter readings and service thresholds</p>
+                <h3 className="maint-panel-title">Equipment Health</h3>
+                <p className="maint-panel-subtitle">
+                  Current meter readings, last service date, and next service threshold
+                </p>
               </div>
+              <span className="maint-panel-count">
+                {filteredHealthRows.length} of {equipmentHealthRows.length} machines
+              </span>
             </div>
-            <DataTable
-              columns={upcomingColumns}
-              rows={alerts.upcoming_services}
-              loading={loading}
-              emptyIcon={History}
-              emptyTitle="No upcoming services"
-              emptyDescription="Completed records with a next service threshold appear here."
-            />
+
+            <div className="maint-filters">
+              <div className="maint-filter-item">
+                <InputField
+                  name="healthTypeFilter"
+                  as="select"
+                  placeholder="All Equipment Types"
+                  options={EQUIPMENT_TYPES}
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                />
+              </div>
+              <div className="maint-filter-item">
+                <InputField
+                  name="healthStatusFilter"
+                  as="select"
+                  placeholder="All Statuses"
+                  options={HEALTH_STATUS_FILTERS}
+                  value={healthStatusFilter}
+                  onChange={(e) => setHealthStatusFilter(e.target.value)}
+                />
+              </div>
+              <div className="maint-filter-item">
+                <InputField
+                  name="healthDueFilter"
+                  as="select"
+                  placeholder="All Service States"
+                  options={SERVICE_DUE_FILTERS}
+                  value={serviceDueFilter}
+                  onChange={(e) => setServiceDueFilter(e.target.value)}
+                />
+              </div>
+              {(typeFilter || healthStatusFilter || serviceDueFilter) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setTypeFilter('');
+                    setHealthStatusFilter('');
+                    setServiceDueFilter('');
+                  }}
+                >
+                  Clear Filters
+                </Button>
+              )}
+            </div>
+
+            <div className="maint-table-scroll">
+              <DataTable
+                columns={healthColumns}
+                rows={filteredHealthRows}
+                loading={loading}
+                emptyIcon={Wrench}
+                emptyTitle="No matching equipment"
+                emptyDescription="Adjust filters or add maintenance records to track fleet health."
+              />
+            </div>
           </section>
 
-          <section className="card">
-            <div className="card-header">
+          {/* Chronological Workshop Activity Timeline */}
+          <section className="maint-panel" aria-label="Maintenance Timeline">
+            <div className="maint-panel-head">
               <div>
-                <h3 className="card-title">Waiting Bookings Affected by Breakdown</h3>
-                <p className="card-subtitle">Reported by the backend maintenance alerts API</p>
+                <h3 className="maint-panel-title">Maintenance Timeline</h3>
+                <p className="maint-panel-subtitle">
+                  Chronological workshop log of breakdowns, inspections, repairs, and completed services
+                </p>
               </div>
+              <span className="maint-panel-count">
+                {timelineRecords.length} {timelineRecords.length === 1 ? 'record' : 'records'}
+              </span>
             </div>
-            <DataTable
-              columns={affectedColumns}
-              rows={alerts.affected_bookings}
-              loading={loading}
-              emptyIcon={AlertTriangle}
-              emptyTitle="No affected bookings"
-              emptyDescription="No bookings are currently reported as impacted by equipment breakdowns."
-            />
+
+            {timelineRecords.length === 0 ? (
+              <div className="maint-empty">
+                No workshop activity logged yet. Use Add Maintenance or Report Breakdown to start tracking.
+              </div>
+            ) : (
+              <div className="maint-timeline">
+                {timelineRecords.map((row) => {
+                  const tone = eventTone(row);
+                  const items = [
+                    {
+                      label: 'Edit',
+                      icon: Pencil,
+                      onClick: () => openEditModal(row),
+                    },
+                  ];
+                  if (String(row.status || '').toLowerCase() !== 'completed') {
+                    items.push({
+                      label: 'Complete',
+                      icon: CheckCircle2,
+                      onClick: () => markCompleted(row),
+                    });
+                  }
+                  items.push(
+                    {
+                      label: 'Use Part',
+                      icon: Package,
+                      onClick: () => openUsePart(row),
+                    },
+                    { type: 'separator' },
+                    {
+                      label: 'History',
+                      icon: History,
+                      onClick: () => openHistory(row),
+                    }
+                  );
+
+                  return (
+                    <div className="maint-tl-item" key={getId(row)}>
+                      <span className="maint-tl-date">
+                        {formatLocalDate(row.service_date || row.maintenance_date)}
+                      </span>
+                      <div className="maint-tl-axis" aria-hidden="true">
+                        <span className={`maint-dot maint-dot--${tone}`} />
+                      </div>
+                      <div className="maint-tl-content">
+                        <div className="maint-tl-head">
+                          <span className="maint-tl-event">{eventLabel(row)}</span>
+                          <span className="maint-equip-name">
+                            {row.equipment_name || '—'}
+                          </span>
+                          {row.equipment_code && (
+                            <span className="maint-code">{row.equipment_code}</span>
+                          )}
+                        </div>
+                        {row.description && (
+                          <span className="maint-tl-desc">{row.description}</span>
+                        )}
+                        <div className="maint-tl-meta">
+                          <span>Type: {formatLabel(row.service_type || row.maintenance_type)}</span>
+                          <span>Status: {formatLabel(row.status || 'pending')}</span>
+                          {row.engine_hour_reading != null && (
+                            <span>Meter: {row.engine_hour_reading} hrs</span>
+                          )}
+                          {row.next_service_threshold != null && (
+                            <span>Next: {row.next_service_threshold} hrs</span>
+                          )}
+                          {row.cost != null && <span>Cost: ₹{row.cost}</span>}
+                        </div>
+                      </div>
+                      <ActionMenu items={items} label="Maintenance record actions" />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </>
       ) : (
@@ -680,7 +1007,10 @@ export default function Maintenance() {
               placeholder="Select equipment"
               options={equipmentOptions}
               value={form.equipment_id}
-              onChange={(e) => setForm((p) => ({ ...p, equipment_id: e.target.value }))}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, equipment_id: e.target.value }));
+                setFieldErrors((p) => ({ ...p, equipment_id: '' }));
+              }}
               error={fieldErrors.equipment_id}
               required
               disabled={submitting || modalMode === 'edit'}
@@ -804,7 +1134,7 @@ export default function Maintenance() {
         }
       >
         <DataTable
-          columns={columns.filter((c) => c.key !== 'actions')}
+          columns={historyColumns}
           rows={historyRows}
           loading={historyLoading}
           error={historyError || null}
@@ -818,7 +1148,9 @@ export default function Maintenance() {
       <Modal
         isOpen={Boolean(partModalRow)}
         title="Record Spare Part Used"
-        subtitle={partModalRow ? `${formatEquipment(partModalRow)} — #${getId(partModalRow)}` : undefined}
+        subtitle={
+          partModalRow ? `${formatEquipment(partModalRow)} — #${getId(partModalRow)}` : undefined
+        }
         onClose={() => !usingPart && setPartModalRow(null)}
         footer={
           <>
