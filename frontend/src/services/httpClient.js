@@ -146,6 +146,7 @@ export const endpoints = {
   reports: '/reports',
   notifications: '/notifications',
   settings: '/settings',
+  ai: '/ai/chat',
 };
 
 export default api;

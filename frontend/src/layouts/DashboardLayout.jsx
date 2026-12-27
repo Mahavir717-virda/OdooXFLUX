@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
+import DhartiAiAssistant from '../components/DhartiAiAssistant';
 
 export default function DashboardLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -32,6 +33,7 @@ export default function DashboardLayout() {
           <Outlet />
         </main>
       </div>
+      <DhartiAiAssistant />
     </div>
   );
 }
