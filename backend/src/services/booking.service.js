@@ -283,47 +283,93 @@ export async function getBookingById(id) {
 }
 
 export async function updateBooking(id, fields) {
-  const prev = (
-    await pool.query('SELECT * FROM bookings WHERE id = $1', [id])
-  ).rows[0];
+  const client = await pool.connect();
+  let prev;
+  let updated;
+  try {
+    await client.query('BEGIN');
+    prev = (
+      await client.query('SELECT * FROM bookings WHERE id = $1 FOR UPDATE', [id])
+    ).rows[0];
 
-  const result = await pool.query(
-    `UPDATE bookings SET
-       village_id = COALESCE($1, village_id),
-       area_acres = COALESCE($2, area_acres),
-       equipment_type = COALESCE($3, equipment_type),
-       crop = COALESCE($4, crop),
-       requested_date = COALESCE($5, requested_date),
-       notes = COALESCE($6, notes),
-       voice_note_url = COALESCE($7, voice_note_url),
-       status = COALESCE($8, status)
-     WHERE id = $9 AND status NOT IN ('cancelled', 'completed')
-     RETURNING *`,
-    [
-      fields.village_id ?? null,
-      fields.area_acres ?? null,
-      fields.equipment_type ?? null,
-      fields.crop ?? null,
-      fields.requested_date ?? null,
-      fields.notes ?? null,
-      fields.voice_note_url ?? null,
-      fields.status ?? null,
-      id,
-    ]
-  );
-  const updated = result.rows[0] || null;
-  // Keep the assignment calendar in step with terminal/active booking states.
-  if (updated && fields.status === 'in_progress') {
-    await pool.query(
-      "UPDATE booking_assignments SET status = 'in_progress' WHERE booking_id = $1 AND status IN ('assigned', 'en_route')",
-      [id]
+    const result = await client.query(
+      `UPDATE bookings SET
+         village_id = COALESCE($1, village_id),
+         area_acres = COALESCE($2, area_acres),
+         equipment_type = COALESCE($3, equipment_type),
+         crop = COALESCE($4, crop),
+         requested_date = COALESCE($5, requested_date),
+         notes = COALESCE($6, notes),
+         voice_note_url = COALESCE($7, voice_note_url),
+         status = COALESCE($8, status)
+       WHERE id = $9 AND status NOT IN ('cancelled', 'completed')
+       RETURNING *`,
+      [
+        fields.village_id ?? null,
+        fields.area_acres ?? null,
+        fields.equipment_type ?? null,
+        fields.crop ?? null,
+        fields.requested_date ?? null,
+        fields.notes ?? null,
+        fields.voice_note_url ?? null,
+        fields.status ?? null,
+        id,
+      ]
     );
-  }
-  if (updated && fields.status === 'completed') {
-    await pool.query(
-      "UPDATE booking_assignments SET status = 'completed' WHERE booking_id = $1 AND status IN ('assigned', 'en_route', 'in_progress')",
-      [id]
-    );
+    updated = result.rows[0] || null;
+
+    if (updated && Array.isArray(fields.equipment_types) && fields.equipment_types.length > 0) {
+      const types = [...new Set(fields.equipment_types.map((t) => String(t).toLowerCase()))];
+      await client.query('DELETE FROM booking_items WHERE booking_id = $1', [id]);
+      const rentalItems = [];
+      for (const eqType of types) {
+        const cat = RENTAL_BY_TYPE[eqType];
+        const itemRes = await client.query(
+          `INSERT INTO booking_items (booking_id, equipment_type, label, unit_rate, billing_unit, quantity)
+           VALUES ($1, $2, $3, $4, $5, 1)
+           RETURNING id, equipment_type, label, unit_rate, billing_unit, quantity`,
+          [
+            id,
+            eqType,
+            cat ? cat.label : eqType,
+            cat ? cat.rate : 0,
+            cat ? cat.billing_unit : 'hour',
+          ]
+        );
+        rentalItems.push(itemRes.rows[0]);
+      }
+      updated.rental_items = rentalItems;
+    } else if (updated) {
+      const existingItems = await client.query(
+        `SELECT id, equipment_type, label, unit_rate, billing_unit, quantity
+         FROM booking_items
+         WHERE booking_id = $1
+         ORDER BY id`,
+        [id]
+      );
+      updated.rental_items = existingItems.rows;
+    }
+
+    // Keep the assignment calendar in step with terminal/active booking states.
+    if (updated && fields.status === 'in_progress') {
+      await client.query(
+        "UPDATE booking_assignments SET status = 'in_progress' WHERE booking_id = $1 AND status IN ('assigned', 'en_route')",
+        [id]
+      );
+    }
+    if (updated && fields.status === 'completed') {
+      await client.query(
+        "UPDATE booking_assignments SET status = 'completed' WHERE booking_id = $1 AND status IN ('assigned', 'en_route', 'in_progress')",
+        [id]
+      );
+    }
+
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
   }
 
   // WhatsApp notifications (non-blocking — never fails the booking update).

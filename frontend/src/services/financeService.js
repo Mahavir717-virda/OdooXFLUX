@@ -634,6 +634,37 @@ export const paymentsApi = {
     );
   },
 
+  reject: async (id, reason) => {
+    return normalizePayment(
+      unwrapData(await api.post(`${endpoints.payments}/${id}/reject`, { reason }))
+    );
+  },
+
+  submit: async (payload) => {
+    const method = String(payload.payment_method || 'cash').toLowerCase();
+    const txId = payload.transaction_id || payload.transaction_reference || undefined;
+    return unwrapData(
+      await api.post(`${endpoints.payments}/submit`, {
+        invoice_id: Number(payload.invoice_id),
+        amount: Number(payload.amount),
+        payment_method: method,
+        transaction_id: method === 'upi' ? txId : txId || null,
+        payment_date: payload.payment_date || undefined,
+        notes: payload.notes || undefined,
+        proof_url: payload.proof_url || undefined,
+        job_id: payload.job_id ? Number(payload.job_id) : undefined,
+        idempotency_key: payload.idempotency_key || undefined,
+      })
+    );
+  },
+
+  mySubmissions: async () => {
+    if (USE_MOCK_DATA) return [];
+    return unwrapList(await api.get(`${endpoints.payments}/my-submissions`)).map(
+      normalizePayment
+    );
+  },
+
   updateNotes: async (id, notes) => {
     if (USE_MOCK_DATA) {
       let updated = null;

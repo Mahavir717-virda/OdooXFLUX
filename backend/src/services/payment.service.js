@@ -9,6 +9,47 @@ function formatReceiptNumber(seq, dateStr) {
   return `RCP-${year}-${String(seq).padStart(4, '0')}`;
 }
 
+/**
+ * Single source of truth for invoice paid_amount, balance_amount, and status.
+ * ONLY payments with verification_status = 'verified' AND is_reversed = FALSE count!
+ */
+export async function recalculateInvoiceTotals(client, invoiceId) {
+  const invRes = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [invoiceId]);
+  const invoice = invRes.rows[0];
+  if (!invoice) throw fail('Invoice not found.', 404);
+
+  const aggRes = await client.query(
+    `SELECT COALESCE(SUM(amount), 0) AS verified_paid
+     FROM payments
+     WHERE invoice_id = $1
+       AND verification_status = 'verified'
+       AND COALESCE(is_reversed, FALSE) = FALSE`,
+    [invoiceId]
+  );
+
+  const verifiedPaid = roundMoney(aggRes.rows[0].verified_paid);
+  const totalAmount = roundMoney(invoice.total_amount);
+  const newBalance = Math.max(0, roundMoney(totalAmount - verifiedPaid));
+  const nextStatus = computeEffectiveStatus({
+    storedStatus: invoice.status === 'cancelled' ? 'cancelled' : invoice.status === 'draft' ? 'draft' : 'unpaid',
+    balanceAmount: newBalance,
+    paidAmount: verifiedPaid,
+    dueDate: invoice.due_date,
+  });
+
+  const updRes = await client.query(
+    `UPDATE invoices
+     SET paid_amount = $1,
+         balance_amount = $2,
+         status = $3,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = $4
+     RETURNING *`,
+    [verifiedPaid, newBalance, nextStatus, invoiceId]
+  );
+  return updRes.rows[0];
+}
+
 export async function recordPayment({
   invoice_id,
   amount,
@@ -19,6 +60,11 @@ export async function recordPayment({
   proof_url,
   idempotency_key,
   performed_by = null,
+  collected_by_role = 'admin',
+  source = 'admin',
+  operator_id = null,
+  job_id = null,
+  force_pending = false,
 }) {
   const c = await pool.connect();
   try {
@@ -48,11 +94,14 @@ export async function recordPayment({
     if (invoice.status === 'draft')
       throw fail('Finalize the draft invoice before recording a payment.', 400);
 
+    // Check active duplicate UPI reference (exclude rejected & reversed)
     const method = String(payment_method || '').toLowerCase();
     if (method === 'upi' && transaction_id) {
       const duplicate = await c.query(
         `SELECT id FROM payments
-         WHERE transaction_id = $1 AND COALESCE(is_reversed, FALSE) = FALSE
+         WHERE transaction_id = $1
+           AND COALESCE(is_reversed, FALSE) = FALSE
+           AND verification_status <> 'rejected'
          FOR UPDATE`,
         [transaction_id]
       );
@@ -70,8 +119,10 @@ export async function recordPayment({
     if (!check.rows[0].valid)
       throw fail('Payment amount cannot exceed the outstanding balance.', 400);
 
-    // Cash is verified on receipt; UPI remains pending_verification until manually verified.
-    const verificationStatus = method === 'upi' ? 'pending_verification' : 'verified';
+    // Cash recorded directly by admin/manager is verified on receipt.
+    // UPI payments AND all operator/farmer submissions remain pending_verification!
+    const verificationStatus =
+      force_pending || method === 'upi' ? 'pending_verification' : 'verified';
     const resolvedDate = payment_date || new Date().toISOString();
 
     const p = (
@@ -79,14 +130,15 @@ export async function recordPayment({
         `INSERT INTO payments (
            invoice_id, amount, payment_method, transaction_id, payment_date,
            recorded_by, notes, proof_url, verification_status,
-           verified_by, verified_at, idempotency_key
+           verified_by, verified_at, idempotency_key,
+           collected_by_role, source, operator_id, job_id
          )
          VALUES (
            $1, $2, $3, $4, COALESCE($5::timestamp, CURRENT_TIMESTAMP),
            $6::int, $7, $8, $9::varchar,
            CASE WHEN $9::text = 'verified' THEN $6::int ELSE NULL END,
            CASE WHEN $9::text = 'verified' THEN CURRENT_TIMESTAMP ELSE NULL END,
-           $10
+           $10, $11, $12, $13::int, $14::int
          )
          RETURNING *`,
         [
@@ -100,6 +152,10 @@ export async function recordPayment({
           proof_url || null,
           verificationStatus,
           idempotency_key || null,
+          collected_by_role || 'admin',
+          source || 'admin',
+          operator_id ? Number(operator_id) : null,
+          job_id ? Number(job_id) : null,
         ]
       )
     ).rows[0];
@@ -112,26 +168,17 @@ export async function recordPayment({
       )
     ).rows[0];
 
-    const updated = (
-      await c.query(
-        `UPDATE invoices
-         SET paid_amount = ROUND(paid_amount + $1::numeric, 2),
-             balance_amount = ROUND(balance_amount - $1::numeric, 2),
-             status = CASE
-               WHEN balance_amount - $1::numeric <= 0 THEN 'paid'
-               WHEN due_date IS NOT NULL AND due_date < CURRENT_DATE THEN 'overdue'
-               WHEN paid_amount + $1::numeric > 0 THEN 'partial'
-               ELSE 'unpaid'
-             END,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = $2
-         RETURNING *`,
-        [amt, invoice_id]
-      )
-    ).rows[0];
+    // CRITICAL RULE: Only verified, non-reversed payments adjust invoice balances!
+    const updated =
+      verificationStatus === 'verified'
+        ? await recalculateInvoiceTotals(c, invoice_id)
+        : invoice;
 
+    await c.query('COMMIT');
+
+    // Audit log runs after COMMIT so a missing/failed audit table never aborts the financial transaction
     try {
-      await c.query(
+      await pool.query(
         `INSERT INTO invoice_audit_logs (
            invoice_id, action, performed_by, old_total, new_total, details
          ) VALUES ($1, 'payment_recorded', $2, $3, $3, $4::jsonb)`,
@@ -154,7 +201,6 @@ export async function recordPayment({
       // Ignore if audit log table migration hasn't run yet
     }
 
-    await c.query('COMMIT');
     return { payment: paymentWithReceipt, invoice: updated };
   } catch (e) {
     await c.query('ROLLBACK');
@@ -168,10 +214,11 @@ export async function getPaymentSummary() {
   const [payAgg, invAgg] = await Promise.all([
     pool.query(
       `SELECT
-         COALESCE(SUM(amount), 0) AS total_collected,
-         COALESCE(SUM(amount) FILTER (WHERE payment_date::date = CURRENT_DATE), 0) AS today_collections,
-         COALESCE(SUM(amount) FILTER (WHERE payment_method = 'cash'), 0) AS cash_collections,
-         COALESCE(SUM(amount) FILTER (WHERE payment_method = 'upi'), 0) AS upi_collections,
+         COALESCE(SUM(amount) FILTER (WHERE verification_status = 'verified'), 0) AS total_collected,
+         COALESCE(SUM(amount) FILTER (WHERE verification_status = 'verified' AND payment_date::date = CURRENT_DATE), 0) AS today_collections,
+         COALESCE(SUM(amount) FILTER (WHERE verification_status = 'verified' AND payment_method = 'cash'), 0) AS cash_collections,
+         COALESCE(SUM(amount) FILTER (WHERE verification_status = 'verified' AND payment_method = 'upi'), 0) AS upi_collections,
+         COALESCE(SUM(amount) FILTER (WHERE verification_status = 'pending_verification'), 0) AS pending_verification_amount,
          COUNT(*) FILTER (WHERE verification_status = 'pending_verification')::int AS pending_verifications
        FROM payments
        WHERE COALESCE(is_reversed, FALSE) = FALSE`
@@ -189,6 +236,7 @@ export async function getPaymentSummary() {
     today_collections: roundMoney(payAgg.rows[0].today_collections),
     cash_collections: roundMoney(payAgg.rows[0].cash_collections),
     upi_collections: roundMoney(payAgg.rows[0].upi_collections),
+    pending_verification_amount: roundMoney(payAgg.rows[0].pending_verification_amount),
     pending_verifications: Number(payAgg.rows[0].pending_verifications || 0),
     pending_amount: roundMoney(invAgg.rows[0].pending_amount),
     partially_paid_invoices: Number(invAgg.rows[0].partially_paid_invoices || 0),
@@ -215,21 +263,30 @@ export async function listPayments(filters = {}) {
             f.id AS farmer_id,
             u.name AS farmer_name,
             u.phone AS farmer_phone,
+            COALESCE(be.name, tre.name) AS equipment_name,
             COALESCE(bv.name, fv.name) AS village_name,
             COALESCE(bv.id, fv.id) AS village_id,
             rec.name AS recorded_by_name,
             ver.name AS verified_by_name,
-            rev.name AS reversed_by_name
+            rej.name AS rejected_by_name,
+            rev.name AS reversed_by_name,
+            opu.name AS operator_name
      FROM payments p
      JOIN invoices i ON i.id = p.invoice_id
      LEFT JOIN bookings b ON b.id = i.booking_id
+     LEFT JOIN booking_assignments ba ON ba.booking_id = b.id AND ba.status <> 'cancelled'
+     LEFT JOIN equipment be ON be.id = ba.equipment_id
      LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id
+     LEFT JOIN equipment tre ON tre.id = tr.equipment_id
      LEFT JOIN farmers f ON f.id = COALESCE(b.farmer_id, tr.farmer_id)
      LEFT JOIN users u ON u.id = f.user_id
      LEFT JOIN villages bv ON bv.id = b.village_id
      LEFT JOIN villages fv ON fv.id = f.village_id
+     LEFT JOIN operators op ON op.id = p.operator_id
+     LEFT JOIN users opu ON opu.id = op.user_id
      LEFT JOIN users rec ON rec.id = p.recorded_by
      LEFT JOIN users ver ON ver.id = p.verified_by
+     LEFT JOIN users rej ON rej.id = p.rejected_by
      LEFT JOIN users rev ON rev.id = p.reversed_by
      WHERE ($1::int IS NULL OR p.invoice_id = $1)
        AND ($2::int IS NULL OR f.id = $2)
@@ -269,20 +326,29 @@ export async function getPaymentById(id) {
             f.id AS farmer_id,
             u.name AS farmer_name,
             u.phone AS farmer_phone,
+            COALESCE(be.name, tre.name) AS equipment_name,
             COALESCE(bv.name, fv.name) AS village_name,
             rec.name AS recorded_by_name,
             ver.name AS verified_by_name,
-            rev.name AS reversed_by_name
+            rej.name AS rejected_by_name,
+            rev.name AS reversed_by_name,
+            opu.name AS operator_name
      FROM payments p
      JOIN invoices i ON i.id = p.invoice_id
      LEFT JOIN bookings b ON b.id = i.booking_id
+     LEFT JOIN booking_assignments ba ON ba.booking_id = b.id AND ba.status <> 'cancelled'
+     LEFT JOIN equipment be ON be.id = ba.equipment_id
      LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id
+     LEFT JOIN equipment tre ON tre.id = tr.equipment_id
      LEFT JOIN farmers f ON f.id = COALESCE(b.farmer_id, tr.farmer_id)
      LEFT JOIN users u ON u.id = f.user_id
      LEFT JOIN villages bv ON bv.id = b.village_id
      LEFT JOIN villages fv ON fv.id = f.village_id
+     LEFT JOIN operators op ON op.id = p.operator_id
+     LEFT JOIN users opu ON opu.id = op.user_id
      LEFT JOIN users rec ON rec.id = p.recorded_by
      LEFT JOIN users ver ON ver.id = p.verified_by
+     LEFT JOIN users rej ON rej.id = p.rejected_by
      LEFT JOIN users rev ON rev.id = p.reversed_by
      WHERE p.id = $1`,
     [id]
@@ -291,23 +357,216 @@ export async function getPaymentById(id) {
 }
 
 export async function verifyPayment(id, userId, notes = null) {
-  const r = await pool.query(
-    `UPDATE payments
-     SET verification_status = 'verified',
-         verified_by = $1,
-         verified_at = CURRENT_TIMESTAMP,
-         notes = COALESCE($2, notes),
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = $3
-       AND COALESCE(is_reversed, FALSE) = FALSE
-       AND verification_status = 'pending_verification'
-     RETURNING *`,
-    [userId || null, notes, id]
-  );
-  if (!r.rows[0]) {
-    throw fail('Pending UPI payment not found or already verified.', 404);
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const payment = (
+      await c.query('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [id])
+    ).rows[0];
+    if (!payment || payment.is_reversed || payment.verification_status !== 'pending_verification') {
+      throw fail('Pending payment not found or already processed.', 409);
+    }
+    if (payment.source !== 'admin' && Number(payment.recorded_by) === Number(userId)) {
+      throw fail('Submitters cannot verify their own payment collection.', 403);
+    }
+
+    const invoice = (
+      await c.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [payment.invoice_id])
+    ).rows[0];
+    if (!invoice) throw fail('Related invoice not found.', 404);
+    if (Number(payment.amount) > Number(invoice.balance_amount)) {
+      throw fail(
+        `Cannot verify: payment (₹${payment.amount}) exceeds current outstanding balance (₹${invoice.balance_amount}).`,
+        409
+      );
+    }
+
+    await c.query(
+      `UPDATE payments
+       SET verification_status = 'verified',
+           verified_by = $1,
+           verified_at = CURRENT_TIMESTAMP,
+           notes = COALESCE($2, notes),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3`,
+      [userId || null, notes, id]
+    );
+
+    const updatedInvoice = await recalculateInvoiceTotals(c, invoice.id);
+    await c.query('COMMIT');
+
+    try {
+      await pool.query(
+        `INSERT INTO invoice_audit_logs (
+           invoice_id, action, performed_by, old_total, new_total, details
+         ) VALUES ($1, 'payment_verified', $2, $3, $3, $4::jsonb)`,
+        [
+          invoice.id,
+          userId,
+          invoice.total_amount,
+          JSON.stringify({
+            payment_id: payment.id,
+            amount: Number(payment.amount),
+            new_balance: Number(updatedInvoice.balance_amount),
+            new_status: updatedInvoice.status,
+          }),
+        ]
+      );
+    } catch {
+      // ignore if audit table missing
+    }
+
+    return getPaymentById(id);
+  } catch (e) {
+    await c.query('ROLLBACK');
+    throw e;
+  } finally {
+    c.release();
   }
-  return getPaymentById(id);
+}
+
+export async function rejectPayment(id, { reason }, userId) {
+  if (!reason || String(reason).trim().length < 5) {
+    throw fail('A clear rejection reason (minimum 5 characters) is required.', 400);
+  }
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const payment = (
+      await c.query('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [id])
+    ).rows[0];
+    if (!payment || payment.is_reversed || payment.verification_status !== 'pending_verification') {
+      throw fail('Pending payment not found or already processed.', 409);
+    }
+
+    // Invoice balance MUST NOT change when rejecting a pending payment
+    await c.query(
+      `UPDATE payments
+       SET verification_status = 'rejected',
+           rejection_reason = $1,
+           rejected_by = $2,
+           rejected_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3`,
+      [String(reason).trim(), userId || null, id]
+    );
+
+    await c.query('COMMIT');
+    return getPaymentById(id);
+  } catch (e) {
+    await c.query('ROLLBACK');
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * Operator / Farmer scoped submission — ALWAYS forces pending_verification!
+ */
+export async function submitPaymentCollection({
+  invoice_id,
+  amount,
+  payment_method,
+  transaction_id,
+  payment_date,
+  notes,
+  proof_url,
+  idempotency_key,
+  job_id = null,
+  user,
+}) {
+  const role = String(user?.role || '').toLowerCase();
+  if (!['operator', 'farmer'].includes(role)) {
+    throw fail('Use the standard admin payment endpoint for staff entries.', 400);
+  }
+
+  let operatorId = null;
+  if (role === 'operator') {
+    const op = (await pool.query('SELECT id FROM operators WHERE user_id = $1', [user.id])).rows[0];
+    if (!op) throw fail('Operator profile not found for this user.', 403);
+    operatorId = op.id;
+
+    // Verify operator is assigned to the booking linked to this invoice
+    const link = (
+      await pool.query(
+        `SELECT i.id, wl.id AS work_log_id
+         FROM invoices i
+         JOIN bookings b ON b.id = i.booking_id
+         JOIN booking_assignments ba ON ba.booking_id = b.id AND ba.status <> 'cancelled'
+         LEFT JOIN work_logs wl ON wl.booking_id = b.id
+         WHERE i.id = $1 AND ba.operator_id = $2
+         LIMIT 1`,
+        [invoice_id, operatorId]
+      )
+    ).rows[0];
+    if (!link) {
+      throw fail('You can only submit payment collections for your own assigned jobs.', 403);
+    }
+    if (!job_id && link.work_log_id) job_id = link.work_log_id;
+  } else if (role === 'farmer') {
+    const fm = (await pool.query('SELECT id FROM farmers WHERE user_id = $1', [user.id])).rows[0];
+    if (!fm) throw fail('Farmer profile not found for this user.', 403);
+
+    const link = (
+      await pool.query(
+        `SELECT i.id
+         FROM invoices i
+         LEFT JOIN bookings b ON b.id = i.booking_id
+         LEFT JOIN tool_rentals tr ON tr.id = i.tool_rental_id
+         WHERE i.id = $1 AND COALESCE(b.farmer_id, tr.farmer_id) = $2
+         LIMIT 1`,
+        [invoice_id, fm.id]
+      )
+    ).rows[0];
+    if (!link) {
+      throw fail('You can only submit payments for your own invoices.', 403);
+    }
+  }
+
+  return recordPayment({
+    invoice_id,
+    amount,
+    payment_method,
+    transaction_id,
+    payment_date,
+    notes,
+    proof_url,
+    idempotency_key,
+    performed_by: user.id,
+    collected_by_role: role,
+    source: role,
+    operator_id: operatorId,
+    job_id,
+    force_pending: true,
+  });
+}
+
+export async function listMySubmissions(user) {
+  const role = String(user?.role || '').toLowerCase();
+  if (role === 'operator') {
+    const op = (await pool.query('SELECT id FROM operators WHERE user_id = $1', [user.id])).rows[0];
+    if (!op) return [];
+    const r = await pool.query(
+      `SELECT p.*, i.invoice_number, i.total_amount AS invoice_total,
+              i.balance_amount AS invoice_balance, u.name AS farmer_name
+       FROM payments p
+       JOIN invoices i ON i.id = p.invoice_id
+       LEFT JOIN bookings b ON b.id = i.booking_id
+       LEFT JOIN farmers f ON f.id = b.farmer_id
+       LEFT JOIN users u ON u.id = f.user_id
+       WHERE p.operator_id = $1 OR p.recorded_by = $2
+       ORDER BY p.payment_date DESC, p.id DESC`,
+      [op.id, user.id]
+    );
+    return r.rows;
+  }
+  if (role === 'farmer') {
+    const fm = (await pool.query('SELECT id FROM farmers WHERE user_id = $1', [user.id])).rows[0];
+    if (!fm) return [];
+    return listPayments({ farmer_id: fm.id });
+  }
+  return [];
 }
 
 export async function updatePaymentNotes(id, notes) {
@@ -336,6 +595,9 @@ export async function reversePayment(id, { reason }, userId) {
     if (payment.is_reversed || payment.verification_status === 'reversed') {
       throw fail('This payment has already been reversed.');
     }
+    if (payment.verification_status !== 'verified') {
+      throw fail('Only verified payments can be reversed. Use Reject for pending submissions.', 400);
+    }
 
     const invoice = (
       await c.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [payment.invoice_id])
@@ -354,27 +616,14 @@ export async function reversePayment(id, { reason }, userId) {
       [String(reason).trim(), userId || null, id]
     );
 
-    const newPaid = Math.max(0, roundMoney(Number(invoice.paid_amount) - Number(payment.amount)));
-    const newBalance = roundMoney(Number(invoice.total_amount) - newPaid);
-    const nextStatus = computeEffectiveStatus({
-      storedStatus: invoice.status === 'cancelled' ? 'cancelled' : 'unpaid',
-      balanceAmount: newBalance,
-      paidAmount: newPaid,
-      dueDate: invoice.due_date,
-    });
+    const updatedInv = await recalculateInvoiceTotals(c, invoice.id);
+    const newBalance = Number(updatedInv.balance_amount);
+    const nextStatus = updatedInv.status;
 
-    await c.query(
-      `UPDATE invoices
-       SET paid_amount = $1,
-           balance_amount = $2,
-           status = $3,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $4`,
-      [newPaid, newBalance, nextStatus, invoice.id]
-    );
+    await c.query('COMMIT');
 
     try {
-      await c.query(
+      await pool.query(
         `INSERT INTO invoice_audit_logs (
            invoice_id, action, performed_by, reason, old_total, new_total, details
          ) VALUES ($1, 'adjusted', $2, $3, $4, $4, $5::jsonb)`,
@@ -395,7 +644,6 @@ export async function reversePayment(id, { reason }, userId) {
       // Ignore if audit log table migration hasn't run yet
     }
 
-    await c.query('COMMIT');
     return await getPaymentById(id);
   } catch (e) {
     await c.query('ROLLBACK');

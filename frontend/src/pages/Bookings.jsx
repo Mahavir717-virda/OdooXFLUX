@@ -52,28 +52,25 @@ function formatDateOnly(value) {
   return `${y}-${m}-${day}`;
 }
 
-function formatDateTimeIST(value) {
-  if (!value) return '—';
-  const dt = new Date(value);
-  if (Number.isNaN(dt.getTime())) return String(value);
-  return dt.toLocaleString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
+function formatBookingEquipment(row) {
+  const items = Array.isArray(row?.rental_items) ? row.rental_items : [];
+  if (items.length > 0) {
+    const labels = items
+      .map((item) => item?.label || formatLabel(item?.equipment_type || item?.type))
+      .filter(Boolean);
+    if (labels.length > 0) return Array.from(new Set(labels)).join(', ');
+  }
+  return formatLabel(row?.equipment_type || row?.equipmentType);
 }
 
-function BookingStatus({ status }) {
-  const key = String(status || 'pending').toLowerCase().replace(/\s+/g, '_');
-  return (
-    <span className="bk-status">
-      <span className={`bk-dot bk-dot--${key}`} aria-hidden="true" />
-      <span>{formatLabel(key)}</span>
-    </span>
-  );
+function bookingMatchesEquipment(row, filterVal) {
+  const target = String(filterVal || '').toLowerCase();
+  if (!target) return true;
+  const items = Array.isArray(row?.rental_items) ? row.rental_items : [];
+  if (items.some((item) => String(item?.equipment_type || item?.type || '').toLowerCase() === target)) {
+    return true;
+  }
+  return String(row?.equipment_type || row?.equipmentType || '').toLowerCase() === target;
 }
 
 export default function Bookings() {
@@ -192,7 +189,13 @@ export default function Bookings() {
   const filteredBookings = useMemo(() => {
     const query = search.trim().toLowerCase();
     return bookings.filter((b) => {
+      const vId = String(b.village_id ?? b.village?.id ?? '');
+      const status = String(b.status || '').toLowerCase();
       const reqDate = b.requested_date ? formatDateOnly(b.requested_date) : '';
+
+      if (villageFilter && vId !== villageFilter) return false;
+      if (equipmentFilter && !bookingMatchesEquipment(b, equipmentFilter)) return false;
+      if (statusFilter && status !== statusFilter.toLowerCase()) return false;
       if (fromDate && reqDate && reqDate < fromDate) return false;
       if (toDate && reqDate && reqDate > toDate) return false;
       if (priorityFilter === 'priority' && !b.priority_approved) return false;
@@ -206,8 +209,8 @@ export default function Bookings() {
       return (
         bookingCode.includes(query) ||
         farmerName.includes(query) ||
-        farmerPhone.includes(query) ||
-        villageName.includes(query)
+        villageName.includes(query) ||
+        formatBookingEquipment(b).toLowerCase().includes(query)
       );
     });
   }, [bookings, search, fromDate, toDate, priorityFilter]);
@@ -349,7 +352,7 @@ export default function Bookings() {
     {
       key: 'equipment_type',
       label: 'Equipment',
-      render: (row) => formatLabel(row.equipment_type || row.equipmentType),
+      render: (row) => formatBookingEquipment(row),
     },
     {
       key: 'requested_date',
@@ -649,8 +652,8 @@ export default function Bookings() {
         subtitle={
           viewingBooking
             ? viewingBooking.booking_code ||
-              viewingBooking.booking_number ||
-              `Booking #${getId(viewingBooking)}`
+            viewingBooking.booking_number ||
+            `Booking #${getId(viewingBooking)}`
             : undefined
         }
         size="lg"
@@ -691,10 +694,63 @@ export default function Bookings() {
         }
       >
         {viewingBooking && (
-          <>
-            {detailError && (
-              <div style={{ marginBottom: 12 }}>
-                <ErrorBanner message={detailError} />
+          <div className="detail-grid">
+            <div className="detail-item">
+              <span className="detail-label">Farmer</span>
+              <span className="detail-value">
+                {viewingBooking.farmer_name || viewingBooking.farmer?.name || '—'}
+              </span>
+            </div>
+            <div className="detail-item">
+              <span className="detail-label">Village</span>
+              <span className="detail-value">
+                {viewingBooking.village_name || viewingBooking.village?.name || '—'}
+              </span>
+            </div>
+            <div className="detail-item">
+              <span className="detail-label">Equipment</span>
+              <span className="detail-value">
+                {formatBookingEquipment(viewingBooking) || '—'}
+              </span>
+            </div>
+            <div className="detail-item">
+              <span className="detail-label">Crop & Area</span>
+              <span className="detail-value">
+                {viewingBooking.crop || '—'} &middot;{' '}
+                {viewingBooking.area_acres ?? viewingBooking.area ?? '—'} acres
+              </span>
+            </div>
+            <div className="detail-item">
+              <span className="detail-label">Requested Date</span>
+              <span className="detail-value">
+                {viewingBooking.requested_date
+                  ? String(viewingBooking.requested_date).slice(0, 10)
+                  : '—'}
+              </span>
+            </div>
+            <div className="detail-item">
+              <span className="detail-label">Status</span>
+              <span className="detail-value">
+                <StatusBadge status={viewingBooking.status || 'Pending'} />
+              </span>
+            </div>
+            <div className="detail-item">
+              <span className="detail-label">Queue / Priority</span>
+              <span className="detail-value">
+                {viewingBooking.queue_position ?? viewingBooking.booking_order
+                  ? `#${viewingBooking.queue_position ?? viewingBooking.booking_order}`
+                  : '—'}
+                {viewingBooking.priority_label || viewingBooking.priority
+                  ? ` · ${viewingBooking.priority_label || viewingBooking.priority}`
+                  : ''}
+              </span>
+            </div>
+            {(viewingBooking.approved_group_rate || viewingBooking.group_rate) && (
+              <div className="detail-item">
+                <span className="detail-label">Approved Group Rate</span>
+                <span className="detail-value">
+                  ₹{viewingBooking.approved_group_rate ?? viewingBooking.group_rate}
+                </span>
               </div>
             )}
 
@@ -754,18 +810,18 @@ export default function Bookings() {
               </div>
               {(viewingBooking.approved_group_rate ||
                 viewingBooking.applicable_rate_override) && (
-                <div className="bk-detail-item bk-detail-full">
-                  <span className="bk-detail-label">Group Booking Rate</span>
-                  <span className="bk-detail-value">
-                    {viewingBooking.applicable_rate_override?.group_name
-                      ? `${viewingBooking.applicable_rate_override.group_name}: `
-                      : ''}
-                    ₹
-                    {viewingBooking.approved_group_rate ??
-                      viewingBooking.applicable_rate_override?.special_rate}
-                  </span>
-                </div>
-              )}
+                  <div className="bk-detail-item bk-detail-full">
+                    <span className="bk-detail-label">Group Booking Rate</span>
+                    <span className="bk-detail-value">
+                      {viewingBooking.applicable_rate_override?.group_name
+                        ? `${viewingBooking.applicable_rate_override.group_name}: `
+                        : ''}
+                      ₹
+                      {viewingBooking.approved_group_rate ??
+                        viewingBooking.applicable_rate_override?.special_rate}
+                    </span>
+                  </div>
+                )}
               {viewingBooking.voice_note_url && (
                 <div className="bk-detail-item bk-detail-full">
                   <span className="bk-detail-label">Voice Note</span>
