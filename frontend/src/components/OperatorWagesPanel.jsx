@@ -7,6 +7,7 @@ import Modal from './Modal';
 import StatusBadge from './StatusBadge';
 import { ErrorBanner, SuccessBanner } from './StateMessage';
 import { bookingsApi, wagesApi } from '../services/api';
+import { getTodayIST } from '../utils/date';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -91,7 +92,7 @@ export default function OperatorWagesPanel() {
       booking_id: '',
       amount: '',
       status: 'pending',
-      payment_date: new Date().toISOString().slice(0, 10),
+      payment_date: getTodayIST(),
     });
     try {
       setCompletedBookings(await bookingsApi.list({ status: 'completed' }));
@@ -195,7 +196,7 @@ export default function OperatorWagesPanel() {
                     Number(row.amount_paid ?? 0)
                 ),
                 payment_method: 'cash',
-                payment_date: new Date().toISOString().slice(0, 10),
+                payment_date: getTodayIST(),
                 reference: '',
               });
               setPayError('');

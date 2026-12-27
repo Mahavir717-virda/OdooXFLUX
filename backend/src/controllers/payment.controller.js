@@ -3,6 +3,7 @@ import { getSettings } from '../services/settings.service.js';
 import { generatePaymentReceiptPdfBuffer } from '../services/payment-receipt-pdf.service.js';
 import { sendSMS, getFarmerPhoneByInvoiceId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+import { parsePositiveInt } from '../utils/validate.js';
 
 const METHODS = new Set(['cash']);
 const SUBSIDY = new Set(['draft', 'submitted', 'approved', 'rejected', 'disbursed']);
@@ -10,19 +11,21 @@ const SUBSIDY = new Set(['draft', 'submitted', 'approved', 'rejected', 'disburse
 export async function record(req, res, next) {
   try {
     const b = req.body;
+    const invoiceId = parsePositiveInt(b.invoice_id);
     if (
-      !b.invoice_id ||
+      !invoiceId ||
       !Number.isFinite(Number(b.amount)) ||
       Number(b.amount) <= 0 ||
       !METHODS.has(b.payment_method)
     )
       return sendError(
         res,
-        'invoice_id, positive amount, and cash payment_method are required.',
+        'Valid invoice_id, positive amount, and cash payment_method are required.',
         400
       );
     const result = await p.recordPayment({
       ...b,
+      invoice_id: invoiceId,
       performed_by: req.user?.id || null,
     });
     if (!result.duplicate) {
@@ -65,7 +68,9 @@ export async function list(req, res, next) {
 
 export async function details(req, res, next) {
   try {
-    const d = await p.getPaymentById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid payment ID.', 400);
+    const d = await p.getPaymentById(id);
     return d
       ? sendSuccess(res, 'Payment details fetched successfully', d)
       : sendError(res, 'Payment not found.', 404);
@@ -76,7 +81,9 @@ export async function details(req, res, next) {
 
 export async function receiptPdf(req, res, next) {
   try {
-    const d = await p.getPaymentById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid payment ID.', 400);
+    const d = await p.getPaymentById(id);
     if (!d) return sendError(res, 'Payment not found.', 404);
     const settings = await getSettings();
     const buf = await generatePaymentReceiptPdfBuffer(d, settings);
@@ -92,7 +99,9 @@ export async function receiptPdf(req, res, next) {
 
 export async function verify(req, res, next) {
   try {
-    const d = await p.verifyPayment(req.params.id, req.user?.id || null, req.body?.notes || null);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid payment ID.', 400);
+    const d = await p.verifyPayment(id, req.user?.id || null, req.body?.notes || null);
     return sendSuccess(res, 'Payment verified and invoice balance updated', d);
   } catch (e) {
     next(e);
@@ -101,7 +110,9 @@ export async function verify(req, res, next) {
 
 export async function reject(req, res, next) {
   try {
-    const d = await p.rejectPayment(req.params.id, req.body || {}, req.user?.id || null);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid payment ID.', 400);
+    const d = await p.rejectPayment(id, req.body || {}, req.user?.id || null);
     return sendSuccess(res, 'Pending payment rejected', d);
   } catch (e) {
     next(e);
@@ -152,7 +163,9 @@ export async function mySubmissions(req, res, next) {
 
 export async function updateNotes(req, res, next) {
   try {
-    const d = await p.updatePaymentNotes(req.params.id, req.body?.notes ?? '');
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid payment ID.', 400);
+    const d = await p.updatePaymentNotes(id, req.body?.notes ?? '');
     return sendSuccess(res, 'Payment notes updated successfully', d);
   } catch (e) {
     next(e);
@@ -161,7 +174,9 @@ export async function updateNotes(req, res, next) {
 
 export async function reverse(req, res, next) {
   try {
-    const d = await p.reversePayment(req.params.id, req.body || {}, req.user?.id || null);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid payment ID.', 400);
+    const d = await p.reversePayment(id, req.body || {}, req.user?.id || null);
     return sendSuccess(res, 'Payment reversed and invoice balance restored', d);
   } catch (e) {
     next(e);
@@ -182,10 +197,12 @@ export async function farmerDues(req, res, next) {
 
 export async function farmerHistory(req, res, next) {
   try {
+    const farmerId = parsePositiveInt(req.params.farmerId);
+    if (!farmerId) return sendError(res, 'Invalid farmer ID.', 400);
     return sendSuccess(
       res,
       'Farmer payment history fetched successfully',
-      await p.farmerPaymentHistory(req.params.farmerId)
+      await p.farmerPaymentHistory(farmerId)
     );
   } catch (e) {
     next(e);
@@ -222,10 +239,12 @@ export async function createReminderLog(req, res, next) {
 
 export async function history(req, res, next) {
   try {
+    const invoiceId = parsePositiveInt(req.params.invoiceId);
+    if (!invoiceId) return sendError(res, 'Invalid invoice ID.', 400);
     return sendSuccess(
       res,
       'Payment history fetched successfully',
-      await p.paymentHistory(req.params.invoiceId)
+      await p.paymentHistory(invoiceId)
     );
   } catch (e) {
     next(e);
@@ -262,7 +281,9 @@ export async function wages(req, res, next) {
 
 export async function payWage(req, res, next) {
   try {
-    const d = await p.payWage(req.params.id, req.body.payment_date);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid wage ID.', 400);
+    const d = await p.payWage(id, req.body.payment_date);
     return d
       ? sendSuccess(res, 'Operator wage marked paid', d)
       : sendError(res, 'Pending wage not found.', 404);
@@ -311,6 +332,8 @@ export async function subsidies(req, res, next) {
 
 export async function updateSubsidy(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid subsidy ID.', 400);
     const b = req.body;
     if (b.status && !SUBSIDY.has(b.status))
       return sendError(res, 'Invalid subsidy status.', 400);
@@ -319,7 +342,7 @@ export async function updateSubsidy(req, res, next) {
       (!Number.isFinite(Number(b.claimed_amount)) || Number(b.claimed_amount) < 0)
     )
       return sendError(res, 'claimed_amount cannot be negative.', 400);
-    const d = await p.updateSubsidy(req.params.id, b);
+    const d = await p.updateSubsidy(id, b);
     return d
       ? sendSuccess(res, 'Subsidy claim updated successfully', d)
       : sendError(res, 'Subsidy claim not found.', 404);
@@ -350,7 +373,9 @@ export async function createEmi(req, res, next) {
 
 export async function payEmi(req, res, next) {
   try {
-    const d = await p.payEmi(req.params.id, req.body?.paid_date);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid EMI ID.', 400);
+    const d = await p.payEmi(id, req.body?.paid_date);
     return d
       ? sendSuccess(res, 'EMI marked paid', d)
       : sendError(res, 'Pending EMI not found.', 404);

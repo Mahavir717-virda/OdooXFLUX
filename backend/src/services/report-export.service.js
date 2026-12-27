@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
+import { getTodayIST } from '../utils/validate.js';
 
 function money(v) {
   return `Rs. ${Number(v ?? 0).toLocaleString('en-IN', {
@@ -32,7 +33,7 @@ export function generateReportPdfBuffer(report, settings = {}) {
         .font('Helvetica')
         .fontSize(9.5)
         .text(
-          `Period: ${report.period?.label || ''} (${report.period?.from || ''} to ${report.period?.to || ''})   |   Generated: ${new Date().toISOString().slice(0, 10)}`,
+          `Period: ${report.period?.label || ''} (${report.period?.from || ''} to ${report.period?.to || ''})   |   Generated: ${getTodayIST()}`,
           left + 14,
           65
         );

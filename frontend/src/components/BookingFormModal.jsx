@@ -156,6 +156,7 @@ function WizardContent({
       : todayIST
   );
   const [notes, setNotes] = useState(() => editingBooking?.notes || '');
+  const [farmerSearch, setFarmerSearch] = useState('');
   const [availabilityMap, setAvailabilityMap] = useState({});
   const [availDateLoaded, setAvailDateLoaded] = useState('');
   const [availLoading, setAvailLoading] = useState(true);
@@ -163,6 +164,24 @@ function WizardContent({
   const availReqRef = useRef(0);
 
   const targetDate = requestedDate || todayIST;
+
+  const visibleFarmers = useMemo(() => {
+    const q = farmerSearch.trim().toLowerCase();
+    const matched = q
+      ? farmers.filter(
+          (f) =>
+            String(f.name || '').toLowerCase().includes(q) ||
+            String(f.phone || '').toLowerCase().includes(q) ||
+            String(f.village_name || '').toLowerCase().includes(q)
+        )
+      : farmers;
+    const limited = matched.slice(0, 100);
+    if (farmerId && !limited.some((f) => String(getId(f)) === farmerId)) {
+      const selected = farmers.find((f) => String(getId(f)) === farmerId);
+      if (selected) return [selected, ...limited];
+    }
+    return limited;
+  }, [farmers, farmerSearch, farmerId]);
 
   // Load live equipment availability, rates & units (including tools) for the selected date
   const fetchAvailability = useCallback(
@@ -421,6 +440,16 @@ function WizardContent({
                 <label className="bw-label">
                   Farmer <span className="bw-req">*</span>
                 </label>
+                {farmers.length > 50 && (
+                  <input
+                    type="text"
+                    className="bw-select"
+                    placeholder="Search farmer by name, phone, or village..."
+                    value={farmerSearch}
+                    onChange={(e) => setFarmerSearch(e.target.value)}
+                    style={{ marginBottom: 6 }}
+                  />
+                )}
                 <select
                   className="bw-select"
                   value={farmerId}
@@ -432,10 +461,15 @@ function WizardContent({
                     setStepError('');
                   }}
                 >
-                  <option value="">Select farmer</option>
-                  {farmers.map((f) => (
+                  <option value="">
+                    {farmers.length > 100 && !farmerSearch.trim()
+                      ? `Select farmer (showing first 100 of ${farmers.length})`
+                      : 'Select farmer'}
+                  </option>
+                  {visibleFarmers.map((f) => (
                     <option key={getId(f)} value={String(getId(f))}>
                       {f.name || `Farmer #${getId(f)}`}
+                      {f.village_name ? ` — ${f.village_name}` : ''}
                     </option>
                   ))}
                 </select>

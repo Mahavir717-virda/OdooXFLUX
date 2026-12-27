@@ -6,12 +6,19 @@ import {
   generateReportPdfBuffer,
 } from '../services/report-export.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+import { isValidDateStr } from '../utils/validate.js';
 
 export async function dashboard(req, res, next) {
   try {
     const q = req.query;
     if ((q.from_date && !q.to_date) || (!q.from_date && q.to_date))
       return sendError(res, 'Provide both from_date and to_date when filtering a season.', 400);
+    if (q.from_date && q.to_date) {
+      if (!isValidDateStr(String(q.from_date)) || !isValidDateStr(String(q.to_date)))
+        return sendError(res, 'from_date and to_date must be valid dates in YYYY-MM-DD format.', 400);
+      if (String(q.to_date) < String(q.from_date))
+        return sendError(res, 'to_date cannot be earlier than from_date.', 400);
+    }
     return sendSuccess(
       res,
       'Owner dashboard report fetched successfully',

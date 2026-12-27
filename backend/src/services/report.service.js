@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { getTodayIST } from '../utils/validate.js';
 
 const one = async (sql, values = []) => (await pool.query(sql, values)).rows;
 
@@ -24,12 +25,13 @@ const DAILY_OPERATING_HOURS = 10;
 
 export async function dashboard({ from_date, to_date, season } = {}) {
   const seasonRange = !from_date && !to_date ? getSeasonRange(season) : null;
+  const todayIST = getTodayIST();
   const rangeFrom =
     from_date ||
     seasonRange?.from ||
-    new Date(new Date().getFullYear(), 3, 1).toISOString().slice(0, 10);
+    `${todayIST.slice(0, 4)}-04-01`;
   const rangeTo =
-    to_date || seasonRange?.to || new Date().toISOString().slice(0, 10);
+    to_date || seasonRange?.to || todayIST;
   const periodDays = daysBetweenInclusive(rangeFrom, rangeTo);
 
   const [

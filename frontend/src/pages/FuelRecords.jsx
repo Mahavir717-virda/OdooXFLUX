@@ -9,6 +9,7 @@ import Modal from '../components/Modal';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { EQUIPMENT_TYPES, formatLabel } from '../config/bookingOptions';
 import { bookingsApi, equipmentApi, fuelRecordsApi } from '../services/api';
+import { getTodayIST } from '../utils/date';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -290,7 +291,7 @@ export default function FuelRecords() {
               onClick={() => {
                 setForm({
                   ...EMPTY_FORM,
-                  date: new Date().toISOString().slice(0, 10),
+                  date: getTodayIST(),
                 });
                 setFieldErrors({});
                 setFormError('');

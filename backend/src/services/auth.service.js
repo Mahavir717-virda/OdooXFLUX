@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
+import { normalizeIndianMobile } from '../utils/validate.js';
 
 const SALT_ROUNDS = 10;
 
@@ -22,6 +23,8 @@ async function resolveVillageId(client, villageName) {
 }
 
 export async function registerUser({ name, email, phone, password, role, villageName }) {
+  const cleanEmail = email ? String(email).trim().toLowerCase() : null;
+  const cleanPhone = phone ? String(phone).trim() : null;
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
   const client = await pool.connect();
 
@@ -33,10 +36,21 @@ export async function registerUser({ name, email, phone, password, role, village
 
   try {
     await client.query('BEGIN');
+    if (cleanEmail) {
+      const dupEmail = await client.query(
+        'SELECT 1 FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+        [cleanEmail]
+      );
+      if (dupEmail.rows[0]) {
+        const error = new Error('Email or phone number already exists.');
+        error.statusCode = 409;
+        throw error;
+      }
+    }
     const result = await client.query(query, [
-      name,
-      email || null,
-      phone || null,
+      String(name).trim(),
+      cleanEmail,
+      cleanPhone,
       hashedPassword,
       role,
     ]);
@@ -68,12 +82,30 @@ export async function registerUser({ name, email, phone, password, role, village
 }
 
 export async function loginUser({ email, phone, password }) {
-  const query = email
-    ? 'SELECT id, name, email, phone, password, role, COALESCE(is_active, TRUE) AS is_active, created_at FROM users WHERE email = $1'
-    : 'SELECT id, name, email, phone, password, role, COALESCE(is_active, TRUE) AS is_active, created_at FROM users WHERE phone = $1';
+  if (!process.env.JWT_SECRET) {
+    const error = new Error('Server authentication is not configured (missing JWT_SECRET).');
+    error.statusCode = 500;
+    throw error;
+  }
 
-  const identifier = email || phone;
-  const result = await pool.query(query, [identifier]);
+  let result;
+  if (email) {
+    const cleanEmail = String(email).trim().toLowerCase();
+    result = await pool.query(
+      'SELECT id, name, email, phone, password, role, COALESCE(is_active, TRUE) AS is_active, created_at FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+      [cleanEmail]
+    );
+  } else {
+    const rawPhone = String(phone).trim();
+    const digits10 = normalizeIndianMobile(rawPhone) || rawPhone.replace(/\D/g, '').slice(-10);
+    result = await pool.query(
+      `SELECT id, name, email, phone, password, role, COALESCE(is_active, TRUE) AS is_active, created_at
+       FROM users
+       WHERE phone = $1 OR phone = $2 OR RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3
+       LIMIT 1`,
+      [rawPhone, digits10, digits10]
+    );
+  }
 
   if (result.rows.length === 0) {
     const error = new Error('Invalid credentials.');

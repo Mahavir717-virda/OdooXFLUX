@@ -3,6 +3,7 @@ import path from 'path';
 import * as work from '../services/work.service.js';
 import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+import { parsePositiveInt } from '../utils/validate.js';
 
 const MIME_EXT = {
   'image/jpeg': 'jpg',
@@ -72,12 +73,14 @@ export async function assigned(req, res, next) {
 
 export async function start(req, res, next) {
   try {
+    const bookingId = parsePositiveInt(req.params.bookingId);
+    if (!bookingId) return sendError(res, 'Invalid booking ID.', 400);
     if (!nonNegative(req.body.start_meter) || req.body.start_meter === undefined)
       return sendError(res, 'A non-negative start_meter is required.', 400);
     return sendSuccess(
       res,
       'Work started successfully',
-      await work.startWork(req.params.bookingId, req.user.id, req.body.start_meter),
+      await work.startWork(bookingId, req.user.id, req.body.start_meter),
       201
     );
   } catch (e) {
@@ -87,6 +90,8 @@ export async function start(req, res, next) {
 
 export async function update(req, res, next) {
   try {
+    const bookingId = parsePositiveInt(req.params.bookingId);
+    if (!bookingId) return sendError(res, 'Invalid booking ID.', 400);
     const b = req.body;
     if (
       !nonNegative(b.start_meter) ||
@@ -98,7 +103,7 @@ export async function update(req, res, next) {
     return sendSuccess(
       res,
       'Work log updated successfully',
-      await work.updateWork(req.params.bookingId, req.user.id, b)
+      await work.updateWork(bookingId, req.user.id, b)
     );
   } catch (e) {
     next(e);
@@ -107,12 +112,14 @@ export async function update(req, res, next) {
 
 export async function complete(req, res, next) {
   try {
-    const completed = await work.completeWork(req.params.bookingId, req.user.id);
-    getFarmerPhoneByBookingId(req.params.bookingId)
+    const bookingId = parsePositiveInt(req.params.bookingId);
+    if (!bookingId) return sendError(res, 'Invalid booking ID.', 400);
+    const completed = await work.completeWork(bookingId, req.user.id);
+    getFarmerPhoneByBookingId(bookingId)
       .then((phone) =>
         sendSMS(
           phone,
-          `Dharti Agri Rentals: Your rental service for booking ${req.params.bookingId} has been completed. Thank you!`
+          `Dharti Agri Rentals: Your rental service for booking ${bookingId} has been completed. Thank you!`
         )
       )
       .catch((err) => console.error('[SMS] Work completion error:', err.message));
@@ -124,8 +131,10 @@ export async function complete(req, res, next) {
 
 export async function details(req, res, next) {
   try {
-    if (!(await checkWorkAccess(req, res, req.params.bookingId))) return;
-    const d = await work.getWorkLog(req.params.bookingId);
+    const bookingId = parsePositiveInt(req.params.bookingId);
+    if (!bookingId) return sendError(res, 'Invalid booking ID.', 400);
+    if (!(await checkWorkAccess(req, res, bookingId))) return;
+    const d = await work.getWorkLog(bookingId);
     return d
       ? sendSuccess(res, 'Work log fetched successfully', d)
       : sendError(res, 'Work log not found.', 404);
@@ -136,7 +145,8 @@ export async function details(req, res, next) {
 
 export async function uploadPhoto(req, res, next) {
   try {
-    const bookingId = req.params.bookingId;
+    const bookingId = parsePositiveInt(req.params.bookingId);
+    if (!bookingId) return sendError(res, 'Invalid booking ID.', 400);
     if (!(await checkWorkAccess(req, res, bookingId, { requireActiveOperator: true }))) {
       return;
     }
@@ -163,14 +173,16 @@ export async function uploadPhoto(req, res, next) {
 
 export async function confirm(req, res, next) {
   try {
+    const bookingId = parsePositiveInt(req.params.bookingId);
+    if (!bookingId) return sendError(res, 'Invalid booking ID.', 400);
     if (!req.user?.id || !req.user?.role) {
       return sendError(res, 'Authentication required.', 401);
     }
     if (req.user.role === 'operator') {
       return sendError(res, 'Access denied. Operators cannot confirm work.', 403);
     }
-    if (!(await checkWorkAccess(req, res, req.params.bookingId))) return;
-    const d = await work.confirmWork(req.params.bookingId, req.user.id);
+    if (!(await checkWorkAccess(req, res, bookingId))) return;
+    const d = await work.confirmWork(bookingId, req.user.id);
     return d
       ? sendSuccess(res, 'Completed work confirmed successfully', d)
       : sendError(res, 'Completed work log not found.', 404);

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { registerUser, loginUser, getUserById } from '../services/auth.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+import { isValidEmail, normalizeIndianMobile } from '../utils/validate.js';
 
 const ALLOWED_ROLES = ['admin', 'manager', 'operator', 'farmer'];
 
@@ -21,19 +22,35 @@ export async function register(req, res, next) {
   try {
     const { name, email, phone, password, village, village_name } = req.body;
 
-    if (!name || !password) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = email ? String(email).trim().toLowerCase() : null;
+    const cleanPhone = phone ? normalizeIndianMobile(phone) : null;
+
+    if (!cleanName || !password) {
       return sendError(res, 'name and password are required.', 400);
+    }
+    if (cleanName.length < 2) {
+      return sendError(res, 'Name must be at least 2 characters.', 400);
+    }
+    if (String(password).length < 6) {
+      return sendError(res, 'Password must be at least 6 characters.', 400);
     }
 
     if (!email && !phone) {
       return sendError(res, 'Either email or phone is required.', 400);
     }
+    if (email && !isValidEmail(cleanEmail)) {
+      return sendError(res, 'Enter a valid email address.', 400);
+    }
+    if (phone && !cleanPhone) {
+      return sendError(res, 'Enter a valid 10-digit Indian mobile number.', 400);
+    }
 
     // Public registration always creates a farmer account
     const user = await registerUser({
-      name,
-      email,
-      phone,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
       password,
       role: 'farmer',
       villageName: village || village_name || null,
@@ -48,12 +65,25 @@ export async function createUserByAdmin(req, res, next) {
   try {
     const { name, email, phone, password, role } = req.body;
 
-    if (!name || !password || !role) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = email ? String(email).trim().toLowerCase() : null;
+    const cleanPhone = phone ? normalizeIndianMobile(phone) : null;
+
+    if (!cleanName || !password || !role) {
       return sendError(res, 'name, password, and role are required.', 400);
+    }
+    if (String(password).length < 6) {
+      return sendError(res, 'Password must be at least 6 characters.', 400);
     }
 
     if (!email && !phone) {
       return sendError(res, 'Either email or phone is required.', 400);
+    }
+    if (email && !isValidEmail(cleanEmail)) {
+      return sendError(res, 'Enter a valid email address.', 400);
+    }
+    if (phone && !cleanPhone) {
+      return sendError(res, 'Enter a valid 10-digit Indian mobile number.', 400);
     }
 
     if (!ALLOWED_ROLES.includes(role)) {
@@ -85,7 +115,13 @@ export async function createUserByAdmin(req, res, next) {
       }
     }
 
-    const user = await registerUser({ name, email, phone, password, role });
+    const user = await registerUser({
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      password,
+      role,
+    });
     return sendSuccess(res, 'User created successfully', user, 201);
   } catch (err) {
     next(err);

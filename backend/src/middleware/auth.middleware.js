@@ -12,6 +12,9 @@ export async function authMiddleware(req, res, next) {
   const token = authHeader.split(' ')[1];
 
   try {
+    if (!process.env.JWT_SECRET) {
+      return sendError(res, 'Server authentication is not configured.', 500);
+    }
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const { rows } = await pool.query(
       'SELECT id, name, role, COALESCE(is_active, TRUE) AS is_active FROM users WHERE id = $1',

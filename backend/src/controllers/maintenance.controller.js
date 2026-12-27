@@ -1,5 +1,6 @@
 import * as m from '../services/maintenance.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+import { isValidDateStr, parsePositiveInt } from '../utils/validate.js';
 
 const TYPES = new Set(['regular_service', 'repair', 'inspection', 'breakdown']);
 const STATUSES = new Set(['pending', 'in_progress', 'completed']);
@@ -27,6 +28,18 @@ function validate(b, newRecord = false) {
     return 'maintenance_type must be regular_service, repair, inspection or breakdown.';
   if (b.status && !STATUSES.has(b.status))
     return 'Invalid maintenance status.';
+  if (b.maintenance_date && !isValidDateStr(String(b.maintenance_date)))
+    return 'maintenance_date must be a valid date in YYYY-MM-DD format.';
+  if (b.scheduled_end_date && !isValidDateStr(String(b.scheduled_end_date)))
+    return 'scheduled_end_date must be a valid date in YYYY-MM-DD format.';
+  if (
+    b.maintenance_date &&
+    b.scheduled_end_date &&
+    String(b.scheduled_end_date) < String(b.maintenance_date)
+  )
+    return 'scheduled_end_date cannot be earlier than maintenance_date.';
+  if (b.equipment_id !== undefined && !isBlank(b.equipment_id) && !parsePositiveInt(b.equipment_id))
+    return 'equipment_id must be a valid positive integer.';
   if (!nonneg(b.meter_reading) || !nonneg(b.next_service_hours) || !nonneg(b.cost))
     return 'Meter readings, next service hours and cost cannot be negative.';
   return null;
@@ -49,12 +62,14 @@ export async function create(req, res, next) {
 
 export async function update(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid maintenance ID.', 400);
     const e = validate(req.body);
     if (e) return sendError(res, e, 400);
     return sendSuccess(
       res,
       'Maintenance record updated successfully',
-      await m.updateMaintenance(req.params.id, req.body)
+      await m.updateMaintenance(id, req.body)
     );
   } catch (e) {
     next(e);
@@ -99,10 +114,12 @@ export async function breakdowns(req, res, next) {
 
 export async function affected(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid maintenance ID.', 400);
     return sendSuccess(
       res,
       'Bookings affected by maintenance fetched successfully',
-      await m.affectedBookings(req.params.id)
+      await m.affectedBookings(id)
     );
   } catch (e) {
     next(e);
@@ -154,12 +171,14 @@ export async function parts(req, res, next) {
 
 export async function updatePart(req, res, next) {
   try {
-    if (!nonneg(req.body.quantity) || !nonneg(req.body.price))
-      return sendError(res, 'quantity and price cannot be negative.', 400);
+    const partId = parsePositiveInt(req.params.partId);
+    if (!partId) return sendError(res, 'Invalid spare part ID.', 400);
+    if (!nonneg(req.body.quantity) || !nonneg(req.body.price) || !nonneg(req.body.min_stock))
+      return sendError(res, 'quantity, min_stock and price cannot be negative.', 400);
     return sendSuccess(
       res,
       'Spare part updated successfully',
-      await m.updatePart(req.params.partId, req.body)
+      await m.updatePart(partId, req.body)
     );
   } catch (e) {
     next(e);
@@ -168,17 +187,20 @@ export async function updatePart(req, res, next) {
 
 export async function usePart(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid maintenance ID.', 400);
     const b = req.body;
+    const partId = parsePositiveInt(b.spare_part_id);
     if (
-      !b.spare_part_id ||
+      !partId ||
       !Number.isFinite(Number(b.quantity_used)) ||
       Number(b.quantity_used) <= 0
     )
-      return sendError(res, 'spare_part_id and positive quantity_used are required.', 400);
+      return sendError(res, 'Valid spare_part_id and positive quantity_used are required.', 400);
     return sendSuccess(
       res,
       'Part usage recorded successfully',
-      await m.usePart(req.params.id, b),
+      await m.usePart(id, { ...b, spare_part_id: partId }),
       201
     );
   } catch (e) {
@@ -188,10 +210,12 @@ export async function usePart(req, res, next) {
 
 export async function usedParts(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid maintenance ID.', 400);
     return sendSuccess(
       res,
       'Parts used fetched successfully',
-      await m.partsUsed(req.params.id)
+      await m.partsUsed(id)
     );
   } catch (e) {
     next(e);

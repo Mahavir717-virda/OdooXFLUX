@@ -8,6 +8,7 @@ import {
   wagesMockData,
 } from '../mockData/financeData';
 import { equipmentMockData } from '../mockData/equipmentData';
+import { getTodayIST } from '../utils/date';
 import api, { endpoints, unwrapData, unwrapList } from './httpClient';
 
 let mockInvoices = [...invoicesMockData];
@@ -183,7 +184,7 @@ export const billingApi = {
         invoice_number: `INV-${new Date().getFullYear()}-${String(mockInvoices.length + 1).padStart(4, '0')}`,
         booking_id: Number(bookingId),
         farmer_name: 'Mock Farmer',
-        invoice_date: new Date().toISOString().slice(0, 10),
+        invoice_date: getTodayIST(),
         due_date: payload.due_date || null,
         subtotal_amount: 0,
         additional_charges: 0,
@@ -213,7 +214,7 @@ export const billingApi = {
         invoice_number: `INV-${new Date().getFullYear()}-${String(mockInvoices.length + 1).padStart(4, '0')}`,
         tool_rental_id: Number(rentalId),
         farmer_name: 'Mock Farmer',
-        invoice_date: new Date().toISOString().slice(0, 10),
+        invoice_date: getTodayIST(),
         due_date: payload.due_date || null,
         subtotal_amount: 0,
         additional_charges: 0,
@@ -304,7 +305,7 @@ export const billingApi = {
             : 'unpaid';
         const audit = {
           id: Date.now(),
-          created_at: new Date().toISOString().slice(0, 10),
+          created_at: getTodayIST(),
           action: 'adjusted',
           performed_by_name: 'Admin',
           reason: payload.reason,
@@ -341,7 +342,7 @@ export const billingApi = {
         }
         const audit = {
           id: Date.now(),
-          created_at: new Date().toISOString().slice(0, 10),
+          created_at: getTodayIST(),
           action: 'cancelled',
           performed_by_name: 'Admin',
           reason: payload.reason,
@@ -450,7 +451,7 @@ export const settingsApi = {
 export const paymentsApi = {
   getSummary: async () => {
     if (USE_MOCK_DATA) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getTodayIST();
       const activePay = mockPayments.filter(
         (p) => !p.is_reversed && p.verification_status !== 'reversed'
       );
@@ -576,7 +577,7 @@ export const paymentsApi = {
         payment_method: method,
         transaction_reference: payload.transaction_reference || '',
         transaction_id: payload.transaction_reference || '',
-        payment_date: payload.payment_date || new Date().toISOString().slice(0, 10),
+        payment_date: payload.payment_date || getTodayIST(),
         notes: payload.notes || '',
         verification_status: method === 'upi' ? 'pending_verification' : 'verified',
         is_reversed: false,

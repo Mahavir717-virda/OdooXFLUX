@@ -1,6 +1,7 @@
 import pool from '../config/db.js';
 import { generateBookingInvoice } from './billing.service.js';
 import { notifyFarmerEvent } from './whatsapp.service.js';
+import { addDaysToDateStr, formatDateIST } from '../utils/validate.js';
 
 const err = (message, statusCode = 409) =>
   Object.assign(new Error(message), { statusCode });
@@ -360,9 +361,7 @@ export async function completeWork(bookingId, userId) {
           ).rows[0]
         : null;
       if (hasStrawReaper && !existingFollowUp) {
-        const nextDate = new Date(bkRow.requested_date);
-        nextDate.setDate(nextDate.getDate() + 1);
-        const followDate = nextDate.toISOString().slice(0, 10);
+        const followDate = addDaysToDateStr(formatDateIST(bkRow.requested_date), 1);
         const fuMeta = (
           await c.query(
             `SELECT u.name AS farmer_name, v.name AS village_name

@@ -8,6 +8,7 @@ import {
   getFarmerAuditLogs,
 } from '../services/farmer.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+import { isValidEmail, normalizeIndianMobile, parsePositiveInt } from '../utils/validate.js';
 
 export async function create(req, res, next) {
   try {
@@ -59,7 +60,9 @@ export async function list(req, res, next) {
 
 export async function getById(req, res, next) {
   try {
-    const farmer = await getFarmerById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid farmer ID.', 400);
+    const farmer = await getFarmerById(id);
     if (!farmer) {
       return sendError(res, 'Farmer not found.', 404);
     }
@@ -74,7 +77,9 @@ export async function getById(req, res, next) {
 
 export async function update(req, res, next) {
   try {
-    const existing = await getFarmerById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid farmer ID.', 400);
+    const existing = await getFarmerById(id);
     if (!existing) {
       return sendError(res, 'Farmer not found.', 404);
     }
@@ -99,17 +104,26 @@ export async function update(req, res, next) {
     if (name !== undefined && String(name).trim().length < 2) {
       return sendError(res, 'Farmer name must be at least 2 characters.', 400);
     }
-    if (phone !== undefined && String(phone).trim() && !/^[6-9]\d{9}$/.test(String(phone).trim().replace(/\D/g, ''))) {
+    const cleanPhone = phone !== undefined && String(phone).trim() ? normalizeIndianMobile(phone) : undefined;
+    if (phone !== undefined && String(phone).trim() && !cleanPhone) {
       return sendError(res, 'Enter a valid 10-digit Indian mobile number.', 400);
     }
-    if (email !== undefined && String(email).trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+    if (email !== undefined && String(email).trim() && !isValidEmail(String(email).trim())) {
       return sendError(res, 'Enter a valid email address.', 400);
     }
+    if (
+      land_area !== undefined &&
+      land_area !== null &&
+      land_area !== '' &&
+      (!Number.isFinite(Number(land_area)) || Number(land_area) < 0 || Number(land_area) > 5000)
+    ) {
+      return sendError(res, 'Land area must be a number between 0 and 5000 acres.', 400);
+    }
 
-    const farmer = await updateFarmer(req.params.id, {
+    const farmer = await updateFarmer(id, {
       name,
-      phone,
-      email,
+      phone: cleanPhone ?? phone,
+      email: email !== undefined && String(email).trim() ? String(email).trim().toLowerCase() : email,
       village_id,
       village_name: village || village_name || null,
       address,
@@ -127,11 +141,13 @@ export async function update(req, res, next) {
 
 export async function auditLogs(req, res, next) {
   try {
-    const existing = await getFarmerById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid farmer ID.', 400);
+    const existing = await getFarmerById(id);
     if (!existing) {
       return sendError(res, 'Farmer not found.', 404);
     }
-    const logs = await getFarmerAuditLogs(req.params.id);
+    const logs = await getFarmerAuditLogs(id);
     return sendSuccess(res, 'Farmer audit logs fetched successfully', logs);
   } catch (err) {
     next(err);
@@ -140,7 +156,9 @@ export async function auditLogs(req, res, next) {
 
 export async function updateConsent(req, res, next) {
   try {
-    const existing = await getFarmerById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid farmer ID.', 400);
+    const existing = await getFarmerById(id);
     if (!existing) {
       return sendError(res, 'Farmer not found.', 404);
     }
@@ -156,7 +174,7 @@ export async function updateConsent(req, res, next) {
       return sendError(res, 'whatsapp_opt_in boolean is required.', 400);
     }
     const lang = preferred_language === 'en' ? 'en' : preferred_language === 'hi' ? 'hi' : undefined;
-    const updated = await updateFarmerWhatsappConsent(req.params.id, {
+    const updated = await updateFarmerWhatsappConsent(id, {
       whatsapp_opt_in,
       preferred_language: lang,
     });
@@ -168,7 +186,9 @@ export async function updateConsent(req, res, next) {
 
 export async function bookings(req, res, next) {
   try {
-    const data = await getFarmerBookings(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid farmer ID.', 400);
+    const data = await getFarmerBookings(id);
     if (!data) {
       return sendError(res, 'Farmer not found.', 404);
     }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getTodayIST } from '../utils/date';
 import {
   Building2,
   CreditCard,
@@ -114,7 +115,7 @@ export default function Settings() {
     label: 'Tractor + Rotavator',
     rate: '',
     billing_unit: 'hour',
-    effective_from: new Date().toISOString().slice(0, 10),
+    effective_from: getTodayIST(),
     effective_to: '',
     is_active: true,
     includes_operator: true,
@@ -128,7 +129,7 @@ export default function Settings() {
   const [wageForm, setWageForm] = useState({
     operator_id: '',
     hourly_wage: '150',
-    effective_from: new Date().toISOString().slice(0, 10),
+    effective_from: getTodayIST(),
     effective_to: '',
     notes: '',
   });
@@ -601,7 +602,7 @@ export default function Settings() {
                           label: 'Tractor + Rotavator',
                           rate: '',
                           billing_unit: 'hour',
-                          effective_from: new Date().toISOString().slice(0, 10),
+                          effective_from: getTodayIST(),
                           effective_to: '',
                           is_active: true,
                           includes_operator: true,
@@ -701,7 +702,7 @@ export default function Settings() {
                       setWageForm({
                         operator_id: operators[0]?.id ? String(operators[0].id) : '',
                         hourly_wage: '150',
-                        effective_from: new Date().toISOString().slice(0, 10),
+                        effective_from: getTodayIST(),
                         effective_to: '',
                         notes: '',
                       });

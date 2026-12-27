@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import pool from '../config/db.js';
 import { recordAuditLog } from './audit.service.js';
+import { getTodayIST } from '../utils/validate.js';
 
 export const DEFAULT_RATES = {
   tractor_rotavator: { label: 'Tractor + Rotavator', rate: 1000, unit: 'hour' },
@@ -374,7 +375,7 @@ export async function createPricingRule(payload, user) {
   const label = String(payload.label || equipment_type).trim();
   const rate = Number(payload.rate);
   const billing_unit = String(payload.billing_unit || 'hour').toLowerCase();
-  const effective_from = payload.effective_from || new Date().toISOString().slice(0, 10);
+  const effective_from = payload.effective_from || getTodayIST();
   const effective_to = payload.effective_to || null;
   const is_active = payload.is_active !== false;
   const equipment_id = payload.equipment_id ? Number(payload.equipment_id) : null;
@@ -515,7 +516,7 @@ export async function listOperatorWageRates() {
 export async function createOperatorWageRate(payload, user) {
   const operator_id = Number(payload.operator_id);
   const hourly_wage = Number(payload.hourly_wage);
-  const effective_from = payload.effective_from || new Date().toISOString().slice(0, 10);
+  const effective_from = payload.effective_from || getTodayIST();
   const effective_to = payload.effective_to || null;
   const is_active = payload.is_active !== false;
 

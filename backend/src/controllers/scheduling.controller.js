@@ -1,6 +1,7 @@
 import * as scheduling from '../services/scheduling.service.js';
 import { sendSMS, getFarmerPhoneByBookingId } from '../services/sms.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+import { isValidDateStr, parsePositiveInt } from '../utils/validate.js';
 
 function window(body, { rejectPast = false } = {}) {
   if (
@@ -26,10 +27,21 @@ export async function assign(req, res, next) {
   try {
     const e = window(req.body, { rejectPast: true });
     if (e) return sendError(res, e, 400);
-    const { booking_id, equipment_id } = req.body;
+    const booking_id = parsePositiveInt(req.body.booking_id);
+    const equipment_id = parsePositiveInt(req.body.equipment_id);
     if (!booking_id || !equipment_id)
-      return sendError(res, 'booking_id and equipment_id are required.', 400);
-    const assignment = await scheduling.createAssignment(req.body);
+      return sendError(res, 'Valid booking_id and equipment_id are required.', 400);
+    if (req.body.operator_id && !parsePositiveInt(req.body.operator_id))
+      return sendError(res, 'Invalid operator_id.', 400);
+    if (req.body.travel_from_village_id && !parsePositiveInt(req.body.travel_from_village_id))
+      return sendError(res, 'Invalid travel_from_village_id.', 400);
+    const assignment = await scheduling.createAssignment({
+      ...req.body,
+      booking_id,
+      equipment_id,
+      operator_id: parsePositiveInt(req.body.operator_id) || undefined,
+      travel_from_village_id: parsePositiveInt(req.body.travel_from_village_id) || undefined,
+    });
     getFarmerPhoneByBookingId(assignment.booking_id)
       .then((phone) =>
         sendSMS(
@@ -86,8 +98,8 @@ export async function operators(req, res, next) {
 
 function validateDateQuery(date) {
   if (!date) return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(date))) {
-    return 'date must be in YYYY-MM-DD format.';
+  if (!isValidDateStr(String(date))) {
+    return 'date must be a valid calendar date in YYYY-MM-DD format.';
   }
   return null;
 }
@@ -152,22 +164,24 @@ export async function travelTimes(req, res, next) {
 export async function saveTravelTime(req, res, next) {
   try {
     const b = req.body;
+    const fromId = parsePositiveInt(b.from_village_id);
+    const toId = parsePositiveInt(b.to_village_id);
     if (
-      !b.from_village_id ||
-      !b.to_village_id ||
-      b.from_village_id === b.to_village_id ||
+      !fromId ||
+      !toId ||
+      fromId === toId ||
       !Number.isFinite(Number(b.travel_minutes)) ||
       Number(b.travel_minutes) < 0
     )
       return sendError(
         res,
-        'Different from_village_id and to_village_id plus a non-negative travel_minutes are required.',
+        'Different valid from_village_id and to_village_id plus a non-negative travel_minutes are required.',
         400
       );
     return sendSuccess(
       res,
       'Travel time saved successfully',
-      await scheduling.upsertTravelTime(b),
+      await scheduling.upsertTravelTime({ ...b, from_village_id: fromId, to_village_id: toId }),
       201
     );
   } catch (e) {
@@ -190,21 +204,22 @@ export async function listRainfall(req, res, next) {
 export async function recordRainfall(req, res, next) {
   try {
     const b = req.body;
+    const villageId = parsePositiveInt(b.village_id);
     if (
-      !b.village_id ||
-      !b.recorded_date ||
+      !villageId ||
+      !isValidDateStr(String(b.recorded_date || '')) ||
       !Number.isFinite(Number(b.rainfall_mm)) ||
       Number(b.rainfall_mm) < 0
     )
       return sendError(
         res,
-        'village_id, recorded_date and non-negative rainfall_mm are required.',
+        'Valid village_id, recorded_date (YYYY-MM-DD) and non-negative rainfall_mm are required.',
         400
       );
     return sendSuccess(
       res,
       'Rainfall recorded successfully',
-      await scheduling.rainfall(b),
+      await scheduling.rainfall({ ...b, village_id: villageId }),
       201
     );
   } catch (e) {
@@ -215,13 +230,16 @@ export async function recordRainfall(req, res, next) {
 export async function rainfallSummary(req, res, next) {
   try {
     const q = req.query;
-    if (!q.village_id || !q.from_date || !q.to_date)
+    const villageId = parsePositiveInt(q.village_id);
+    if (!villageId || !isValidDateStr(String(q.from_date || '')) || !isValidDateStr(String(q.to_date || '')))
       return sendError(
         res,
-        'village_id, from_date and to_date are required; the accumulation period is explicit.',
+        'Valid village_id, from_date and to_date (YYYY-MM-DD) are required.',
         400
       );
-    const d = await scheduling.rainfallSummary(q);
+    if (String(q.to_date) < String(q.from_date))
+      return sendError(res, 'to_date cannot be earlier than from_date.', 400);
+    const d = await scheduling.rainfallSummary({ ...q, village_id: villageId });
     return d
       ? sendSuccess(res, 'Rainfall accumulation fetched successfully', d)
       : sendError(res, 'Village not found.', 404);

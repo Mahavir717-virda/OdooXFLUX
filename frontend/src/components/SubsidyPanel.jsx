@@ -7,6 +7,7 @@ import Modal from './Modal';
 import StatusBadge from './StatusBadge';
 import { ErrorBanner, SuccessBanner } from './StateMessage';
 import { equipmentApi, subsidiesApi } from '../services/api';
+import { getTodayIST } from '../utils/date';
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -259,7 +260,7 @@ export default function SubsidyPanel() {
               setEditingClaim(null);
               setForm({
                 ...EMPTY_FORM,
-                claim_date: new Date().toISOString().slice(0, 10),
+                claim_date: getTodayIST(),
               });
               setFieldErrors({});
               setFormError('');

@@ -2,13 +2,16 @@ import * as b from '../services/billing.service.js';
 import { getSettings } from '../services/settings.service.js';
 import { generateInvoicePdfBuffer } from '../services/invoice-pdf.service.js';
 import { sendError, sendSuccess } from '../utils/response.js';
+import { parsePositiveInt } from '../utils/validate.js';
 
 export async function bookingInvoice(req, res, next) {
   try {
+    const bookingId = parsePositiveInt(req.params.bookingId);
+    if (!bookingId) return sendError(res, 'Invalid booking ID.', 400);
     return sendSuccess(
       res,
       'Booking invoice generated successfully',
-      await b.generateBookingInvoice(req.params.bookingId, {
+      await b.generateBookingInvoice(bookingId, {
         ...req.body,
         performed_by: req.user?.id || null,
       }),
@@ -21,10 +24,12 @@ export async function bookingInvoice(req, res, next) {
 
 export async function toolInvoice(req, res, next) {
   try {
+    const rentalId = parsePositiveInt(req.params.rentalId);
+    if (!rentalId) return sendError(res, 'Invalid tool rental ID.', 400);
     return sendSuccess(
       res,
       'Tool-rental invoice generated successfully',
-      await b.generateToolInvoice(req.params.rentalId, {
+      await b.generateToolInvoice(rentalId, {
         ...req.body,
         performed_by: req.user?.id || null,
       }),
@@ -37,7 +42,9 @@ export async function toolInvoice(req, res, next) {
 
 export async function get(req, res, next) {
   try {
-    const d = await b.getInvoice(req.params.id, req.user);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid invoice ID.', 400);
+    const d = await b.getInvoice(id, req.user);
     return d
       ? sendSuccess(res, 'Invoice fetched successfully', d)
       : sendError(res, 'Invoice not found.', 404);
@@ -48,7 +55,9 @@ export async function get(req, res, next) {
 
 export async function downloadPdf(req, res, next) {
   try {
-    const d = await b.getInvoice(req.params.id, req.user);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid invoice ID.', 400);
+    const d = await b.getInvoice(id, req.user);
     if (!d) return sendError(res, 'Invoice not found.', 404);
     const settings = await getSettings();
     const pdfBuffer = await generateInvoicePdfBuffer(d, settings);
@@ -88,10 +97,12 @@ export async function summary(req, res, next) {
 
 export async function updateDraft(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid invoice ID.', 400);
     return sendSuccess(
       res,
       'Draft invoice updated successfully',
-      await b.updateDraftInvoice(req.params.id, req.body, req.user?.id || null)
+      await b.updateDraftInvoice(id, req.body, req.user?.id || null)
     );
   } catch (e) {
     next(e);
@@ -100,10 +111,12 @@ export async function updateDraft(req, res, next) {
 
 export async function finalize(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid invoice ID.', 400);
     return sendSuccess(
       res,
       'Invoice finalized successfully',
-      await b.finalizeInvoice(req.params.id, req.user?.id || null)
+      await b.finalizeInvoice(id, req.user?.id || null)
     );
   } catch (e) {
     next(e);
@@ -112,10 +125,24 @@ export async function finalize(req, res, next) {
 
 export async function adjust(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid invoice ID.', 400);
+    if (
+      req.body?.additional_charges !== undefined &&
+      (!Number.isFinite(Number(req.body.additional_charges)) || Number(req.body.additional_charges) < 0)
+    ) {
+      return sendError(res, 'additional_charges cannot be negative.', 400);
+    }
+    if (
+      req.body?.deductions_amount !== undefined &&
+      (!Number.isFinite(Number(req.body.deductions_amount)) || Number(req.body.deductions_amount) < 0)
+    ) {
+      return sendError(res, 'deductions_amount cannot be negative.', 400);
+    }
     return sendSuccess(
       res,
       'Invoice adjusted successfully',
-      await b.adjustInvoice(req.params.id, req.body, req.user?.id || null)
+      await b.adjustInvoice(id, req.body, req.user?.id || null)
     );
   } catch (e) {
     next(e);
@@ -124,10 +151,12 @@ export async function adjust(req, res, next) {
 
 export async function cancel(req, res, next) {
   try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) return sendError(res, 'Invalid invoice ID.', 400);
     return sendSuccess(
       res,
       'Invoice cancelled successfully',
-      await b.cancelInvoice(req.params.id, req.body, req.user?.id || null)
+      await b.cancelInvoice(id, req.body, req.user?.id || null)
     );
   } catch (e) {
     next(e);

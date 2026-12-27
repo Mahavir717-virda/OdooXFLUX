@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { getTodayIST } from '../utils/date';
 import {
   Activity,
   BarChart3,
@@ -122,7 +123,7 @@ export default function Reports() {
   const [expForm, setExpForm] = useState({
     category: 'spare_parts',
     amount: '',
-    expense_date: new Date().toISOString().slice(0, 10),
+    expense_date: getTodayIST(),
     equipment_id: '',
     payment_method: 'cash',
     description: '',
@@ -263,7 +264,7 @@ export default function Reports() {
       setExpForm({
         category: 'spare_parts',
         amount: '',
-        expense_date: new Date().toISOString().slice(0, 10),
+        expense_date: getTodayIST(),
         equipment_id: '',
         payment_method: 'cash',
         description: '',

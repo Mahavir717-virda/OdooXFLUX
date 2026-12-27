@@ -9,9 +9,9 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
+import { getTodayIST } from '../utils/date';
 import { ROLES } from '../config/roles';
 import { farmersApi, toolRentalsApi } from '../services/api';
-import axios from "axios"
 
 function getId(item) {
   return item?.id ?? item?._id;
@@ -133,7 +133,7 @@ export default function ToolRentals() {
   );
 
   const overdueRentals = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getTodayIST();
     return activeRentals.filter((r) => {
       const s = String(r.status || '').toLowerCase();
       if (s === 'overdue') return true;
@@ -148,7 +148,7 @@ export default function ToolRentals() {
     setCheckoutForm({
       ...EMPTY_CHECKOUT,
       tool_id: tool ? String(getId(tool)) : '',
-      checkout_date: new Date().toISOString().slice(0, 10),
+      checkout_date: getTodayIST(),
     });
     setCheckoutErrors({});
     setCheckoutError('');
@@ -198,7 +198,7 @@ export default function ToolRentals() {
     setReturningRental(rental);
     setReturnForm({
       ...EMPTY_RETURN,
-      return_date: new Date().toISOString().slice(0, 10),
+      return_date: getTodayIST(),
     });
     setReturnErrors({});
     setReturnError('');

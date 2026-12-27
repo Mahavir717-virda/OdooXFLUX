@@ -257,7 +257,7 @@ export default function Signup() {
           type="submit"
           variant="primary"
           size="lg"
-          disabled={!isFormValid}
+          disabled={!isFormValid || loading}
           style={{ width: '100%', marginTop: 4 }}
         >
           {loading ? (
