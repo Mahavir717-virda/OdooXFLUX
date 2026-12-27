@@ -40,3 +40,4 @@ export {
   voiceCallApi,
 } from './financeService';
 export { reportsApi } from './reportsService';
+export { aiApi } from './aiService';
