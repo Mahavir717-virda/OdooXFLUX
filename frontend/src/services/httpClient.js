@@ -116,6 +116,8 @@ export const endpoints = {
     me: '/auth/me',
     logout: '/auth/logout',
     forgotPassword: '/auth/forgot-password',
+    verifyResetCode: '/auth/verify-reset-code',
+    resetPassword: '/auth/reset-password',
   },
   dashboard: '/reports/dashboard',
   farmers: '/farmers',

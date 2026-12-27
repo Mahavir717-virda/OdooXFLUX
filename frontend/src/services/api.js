@@ -37,5 +37,6 @@ export {
   emisApi,
   notificationsApi,
   settingsApi,
+  voiceCallApi,
 } from './financeService';
 export { reportsApi } from './reportsService';

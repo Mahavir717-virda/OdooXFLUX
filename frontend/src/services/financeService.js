@@ -914,3 +914,15 @@ export const notificationsApi = {
     );
   },
 };
+
+export const voiceCallApi = {
+  callPaymentReminder: async (payload) =>
+    unwrapData(await api.post('/voice/exotel/call/payment-reminder', payload)),
+  callBookingUpdate: async (payload) =>
+    unwrapData(await api.post('/voice/exotel/call/booking-update', payload)),
+  callWorkConfirm: async (payload) =>
+    unwrapData(await api.post('/voice/exotel/call/work-confirm', payload)),
+  callAnnouncement: async (payload) =>
+    unwrapData(await api.post('/voice/exotel/call/announcement', payload)),
+  getHealth: async () => unwrapData(await api.get('/voice/exotel/health')),
+};

@@ -1,9 +1,29 @@
 import bcrypt from 'bcrypt';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
 import { normalizeIndianMobile } from '../utils/validate.js';
+import { isSmtpConfigured, sendPasswordResetCodeEmail } from './email.service.js';
 
 const SALT_ROUNDS = 10;
+const RESET_CODE_EXPIRY_MINUTES = 10;
+const RESET_CODE_MAX_ATTEMPTS = 5;
+const RESET_CODE_COOLDOWN_SECONDS = 60;
+
+function hashResetCode(email, code) {
+  const secret = process.env.JWT_SECRET || 'dharti-reset-fallback';
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${String(email).trim().toLowerCase()}:${String(code).trim()}`)
+    .digest('hex');
+}
+
+function safeHexEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'hex');
+  const bufB = Buffer.from(String(b || ''), 'hex');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 async function resolveVillageId(client, villageName) {
   const clean = String(villageName || '').trim();
@@ -173,4 +193,253 @@ export async function getUserById(id) {
     [id]
   );
   return result.rows[0] || null;
+}
+
+export async function requestPasswordResetCode(rawEmail) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+
+  if (!isSmtpConfigured()) {
+    throw Object.assign(
+      new Error(
+        'SMTP email is not configured on the server. Set SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS in backend/.env.'
+      ),
+      { statusCode: 503 }
+    );
+  }
+
+  // Cooldown check per email (prevents spamming SMTP)
+  const recent = await pool.query(
+    `SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - created_at)) AS age_seconds
+     FROM password_reset_codes
+     WHERE LOWER(email) = LOWER($1)
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [email]
+  );
+  if (recent.rows[0] && Number(recent.rows[0].age_seconds) < RESET_CODE_COOLDOWN_SECONDS) {
+    const waitSec = Math.max(1, Math.ceil(RESET_CODE_COOLDOWN_SECONDS - Number(recent.rows[0].age_seconds)));
+    throw Object.assign(
+      new Error(`Please wait ${waitSec} seconds before requesting another verification code.`),
+      { statusCode: 429 }
+    );
+  }
+
+  const genericMessage =
+    'If an account exists with this email, a 6-digit verification code has been sent.';
+
+  const userRes = await pool.query(
+    `SELECT id, name, email, COALESCE(is_active, TRUE) AS is_active
+     FROM users
+     WHERE LOWER(email) = LOWER($1)
+     LIMIT 1`,
+    [email]
+  );
+  const user = userRes.rows[0];
+  if (!user || !user.is_active) {
+    return { message: genericMessage, expires_in_minutes: RESET_CODE_EXPIRY_MINUTES };
+  }
+
+  const code = String(crypto.randomInt(100000, 1000000));
+  const codeHash = hashResetCode(email, code);
+
+  // Invalidate any previous unused codes for this user, then insert the fresh code
+  const client = await pool.connect();
+  let insertedId = null;
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      'UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND used_at IS NULL',
+      [user.id]
+    );
+    const ins = await client.query(
+      `INSERT INTO password_reset_codes (user_id, email, code_hash, expires_at)
+       VALUES ($1, $2, $3, CURRENT_TIMESTAMP + ($4 || ' minutes')::interval)
+       RETURNING id`,
+      [user.id, email, codeHash, String(RESET_CODE_EXPIRY_MINUTES)]
+    );
+    insertedId = ins.rows[0].id;
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  try {
+    await sendPasswordResetCodeEmail({
+      to: user.email,
+      name: user.name,
+      code,
+      expiresMinutes: RESET_CODE_EXPIRY_MINUTES,
+    });
+  } catch (sendErr) {
+    // Do not leave a dead unused code behind if SMTP fails
+    await pool.query(
+      'UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE id = $1',
+      [insertedId]
+    ).catch(() => {});
+    throw sendErr;
+  }
+
+  return {
+    message: genericMessage,
+    expires_in_minutes: RESET_CODE_EXPIRY_MINUTES,
+    resend_after_seconds: RESET_CODE_COOLDOWN_SECONDS,
+  };
+}
+
+export async function verifyPasswordResetCode({ email: rawEmail, code: rawCode }) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  const code = String(rawCode || '').trim();
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const row = (
+      await client.query(
+        `SELECT id, code_hash, attempts, expires_at, used_at
+         FROM password_reset_codes
+         WHERE LOWER(email) = LOWER($1) AND used_at IS NULL
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [email]
+      )
+    ).rows[0];
+
+    if (!row) {
+      await client.query('ROLLBACK');
+      throw Object.assign(new Error('Invalid or expired verification code. Please request a new one.'), {
+        statusCode: 400,
+      });
+    }
+
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await client.query('UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE id = $1', [row.id]);
+      await client.query('COMMIT');
+      throw Object.assign(new Error('Verification code has expired. Please request a new code.'), {
+        statusCode: 400,
+      });
+    }
+
+    if (row.attempts >= RESET_CODE_MAX_ATTEMPTS) {
+      await client.query('UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE id = $1', [row.id]);
+      await client.query('COMMIT');
+      throw Object.assign(new Error('Too many failed attempts. Please request a new code.'), {
+        statusCode: 429,
+      });
+    }
+
+    const expectedHash = hashResetCode(email, code);
+    if (!safeHexEqual(row.code_hash, expectedHash)) {
+      const nextAttempts = row.attempts + 1;
+      const exhausted = nextAttempts >= RESET_CODE_MAX_ATTEMPTS;
+      await client.query(
+        `UPDATE password_reset_codes
+         SET attempts = $1,
+             used_at = CASE WHEN $2 THEN CURRENT_TIMESTAMP ELSE NULL END
+         WHERE id = $3`,
+        [nextAttempts, exhausted, row.id]
+      );
+      await client.query('COMMIT');
+      const remaining = Math.max(0, RESET_CODE_MAX_ATTEMPTS - nextAttempts);
+      throw Object.assign(
+        new Error(
+          exhausted
+            ? 'Too many incorrect attempts. Please request a new verification code.'
+            : `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+        ),
+        { statusCode: exhausted ? 429 : 400 }
+      );
+    }
+
+    await client.query('COMMIT');
+    return { verified: true };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function resetPasswordWithCode({ email: rawEmail, code: rawCode, newPassword }) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  const code = String(rawCode || '').trim();
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const row = (
+      await client.query(
+        `SELECT id, user_id, code_hash, attempts, expires_at, used_at
+         FROM password_reset_codes
+         WHERE LOWER(email) = LOWER($1) AND used_at IS NULL
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [email]
+      )
+    ).rows[0];
+
+    if (!row) {
+      await client.query('ROLLBACK');
+      throw Object.assign(new Error('Invalid or expired verification code. Please request a new one.'), {
+        statusCode: 400,
+      });
+    }
+
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await client.query('UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE id = $1', [row.id]);
+      await client.query('COMMIT');
+      throw Object.assign(new Error('Verification code has expired. Please request a new code.'), {
+        statusCode: 400,
+      });
+    }
+
+    if (row.attempts >= RESET_CODE_MAX_ATTEMPTS) {
+      await client.query('UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE id = $1', [row.id]);
+      await client.query('COMMIT');
+      throw Object.assign(new Error('Too many failed attempts. Please request a new code.'), {
+        statusCode: 429,
+      });
+    }
+
+    const expectedHash = hashResetCode(email, code);
+    if (!safeHexEqual(row.code_hash, expectedHash)) {
+      const nextAttempts = row.attempts + 1;
+      const exhausted = nextAttempts >= RESET_CODE_MAX_ATTEMPTS;
+      await client.query(
+        `UPDATE password_reset_codes
+         SET attempts = $1,
+             used_at = CASE WHEN $2 THEN CURRENT_TIMESTAMP ELSE NULL END
+         WHERE id = $3`,
+        [nextAttempts, exhausted, row.id]
+      );
+      await client.query('COMMIT');
+      throw Object.assign(
+        new Error(
+          exhausted
+            ? 'Too many incorrect attempts. Please request a new verification code.'
+            : 'Incorrect verification code.'
+        ),
+        { statusCode: exhausted ? 429 : 400 }
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    await client.query('UPDATE users SET password = $1 WHERE id = $2', [hashedPassword, row.user_id]);
+    await client.query('UPDATE password_reset_codes SET used_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND used_at IS NULL', [
+      row.user_id,
+    ]);
+
+    await client.query('COMMIT');
+    return { reset: true };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }

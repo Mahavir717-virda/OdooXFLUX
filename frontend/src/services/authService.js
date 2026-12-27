@@ -76,11 +76,28 @@ export const authApi = {
   forgotPassword: async (payload) => {
     if (USE_MOCK_DATA) {
       return {
-        message: 'Demo mode: password reset request simulated (no real email sent).',
+        message: 'Demo mode: 6-digit verification code simulated.',
+        resend_after_seconds: 60,
       };
     }
 
     return unwrapData(await api.post(endpoints.auth.forgotPassword, payload));
+  },
+
+  verifyResetCode: async (payload) => {
+    if (USE_MOCK_DATA) {
+      return { verified: true };
+    }
+
+    return unwrapData(await api.post(endpoints.auth.verifyResetCode, payload));
+  },
+
+  resetPassword: async (payload) => {
+    if (USE_MOCK_DATA) {
+      return { reset: true };
+    }
+
+    return unwrapData(await api.post(endpoints.auth.resetPassword, payload));
   },
 
   logout: async () => {

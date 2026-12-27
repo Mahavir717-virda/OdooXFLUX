@@ -23,6 +23,7 @@ import paymentRoutes from './routes/payment.routes.js';
 import reportRoutes from './routes/report.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
+import exotelRoutes from './voice/exotel.routes.js';
 import voiceTestRoutes from './voice/voice-test.routes.js';
 
 const app = express();
@@ -73,6 +74,7 @@ app.use(
     },
   })
 );
+app.use(express.urlencoded({ extended: false }));
 app.use('/uploads', express.static(path.resolve('uploads')));
 
 // Health check endpoint
@@ -115,6 +117,7 @@ app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
 app.use('/api/v1/settings', settingsRoutes);
+app.use('/api/v1/voice/exotel', exotelRoutes);
 if (process.env.NODE_ENV !== 'production') {
   app.use('/api/v1/voice/test', voiceTestRoutes);
 }

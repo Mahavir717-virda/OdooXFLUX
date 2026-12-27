@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   Pencil,
+  PhoneCall,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -19,7 +20,7 @@ import StatusBadge from '../components/StatusBadge';
 import { ErrorBanner, SuccessBanner } from '../components/StateMessage';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../config/roles';
-import { billingApi, farmersApi, paymentsApi, villagesApi } from '../services/api';
+import { billingApi, farmersApi, paymentsApi, villagesApi, voiceCallApi } from '../services/api';
 import { downloadInvoiceElementPdf } from '../utils/invoicePdf';
 import dhartiLogo from '../assets/dharti-logo.png';
 
@@ -52,6 +53,7 @@ const EMPTY_FORM = {
 export default function Payments() {
   const { role } = useAuth();
   const isAdmin = role === ROLES.ADMIN;
+  const isStaff = role === ROLES.ADMIN || role === ROLES.MANAGER;
 
   const [activeTab, setActiveTab] = useState('history');
   const [payments, setPayments] = useState([]);
@@ -77,6 +79,7 @@ export default function Payments() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [callingFarmerId, setCallingFarmerId] = useState(null);
 
   // Payment detail & receipt modal
   const [selectedPayment, setSelectedPayment] = useState(null);
@@ -395,6 +398,39 @@ export default function Payments() {
     }
   };
 
+  const handleAiReminderCall = async (row) => {
+    const farmer = row.farmer_name || row.name || 'Farmer';
+    const matchingInv = openInvoices.find(
+      (i) =>
+        String(i.farmer_id) === String(row.farmer_id) ||
+        i.farmer_name === farmer
+    );
+    const payload = row.farmer_id
+      ? { farmer_id: row.farmer_id }
+      : matchingInv
+        ? { invoice_id: getId(matchingInv) }
+        : null;
+    if (!payload) {
+      setError('No unpaid invoice found to call about.');
+      return;
+    }
+    const callKey = row.farmer_id || getId(matchingInv);
+    setCallingFarmerId(callKey);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await voiceCallApi.callPaymentReminder(payload);
+      setSuccess(
+        `AI payment reminder call started to ${farmer} (${res?.to || row.phone || ''}) for ${money(res?.balance_amount ?? row.outstanding_amount)}.`
+      );
+      await loadData();
+    } catch (err) {
+      setError(err?.message || 'Failed to initiate AI payment reminder call.');
+    } finally {
+      setCallingFarmerId(null);
+    }
+  };
+
   const openFarmerHistory = async (row) => {
     setFarmerModal(row);
     try {
@@ -680,6 +716,17 @@ export default function Payments() {
           <Button variant="outline" size="sm" icon={Copy} onClick={() => handleCopyReminder(r)}>
             Copy Reminder
           </Button>
+          {isStaff && (
+            <Button
+              variant="primary"
+              size="sm"
+              icon={PhoneCall}
+              disabled={callingFarmerId === (r.farmer_id || getId(r))}
+              onClick={() => handleAiReminderCall(r)}
+            >
+              {callingFarmerId === (r.farmer_id || getId(r)) ? 'Calling...' : 'AI Call'}
+            </Button>
+          )}
         </div>
       ),
     },

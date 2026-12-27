@@ -1,5 +1,12 @@
 import jwt from 'jsonwebtoken';
-import { registerUser, loginUser, getUserById } from '../services/auth.service.js';
+import {
+  registerUser,
+  loginUser,
+  getUserById,
+  requestPasswordResetCode,
+  verifyPasswordResetCode,
+  resetPasswordWithCode,
+} from '../services/auth.service.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { isValidEmail, normalizeIndianMobile } from '../utils/validate.js';
 
@@ -158,4 +165,55 @@ export async function me(req, res, next) {
 
 export async function logout(req, res) {
   return sendSuccess(res, 'Logged out successfully', {});
+}
+
+export async function forgotPassword(req, res, next) {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || !isValidEmail(email)) {
+      return sendError(res, 'Enter a valid registered email address.', 400);
+    }
+    const result = await requestPasswordResetCode(email);
+    return sendSuccess(res, result.message, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyResetCode(req, res, next) {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    if (!email || !isValidEmail(email)) {
+      return sendError(res, 'Enter a valid email address.', 400);
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return sendError(res, 'Enter the 6-digit verification code sent to your email.', 400);
+    }
+    const result = await verifyPasswordResetCode({ email, code });
+    return sendSuccess(res, 'Verification code confirmed. You can now set a new password.', result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resetPassword(req, res, next) {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.new_password || req.body?.password || '');
+    if (!email || !isValidEmail(email)) {
+      return sendError(res, 'Enter a valid email address.', 400);
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return sendError(res, 'Enter the 6-digit verification code.', 400);
+    }
+    if (newPassword.length < 6) {
+      return sendError(res, 'New password must be at least 6 characters.', 400);
+    }
+    const result = await resetPasswordWithCode({ email, code, newPassword });
+    return sendSuccess(res, 'Password reset successfully. Please log in with your new password.', result);
+  } catch (err) {
+    next(err);
+  }
 }
